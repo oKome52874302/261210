@@ -25,8 +25,9 @@
       <button data-sp="2" title="はやい">▶▶</button>
       <button data-sp="3" title="とてもはやい">▶▶▶</button>
     </div>
+    <button id="undoBtn" class="ghost" title="取り消し（Ctrl+Z）">戻す</button>
     <button id="sideBtn" class="ghost">情報</button>
-    <button id="menuBtn" class="ghost">メニュー</button>
+    <button id="menuBtn" class="ghost" aria-label="メニュー"><span class="ml">メニュー</span></button>
   </header>
   <nav id="tools" aria-label="道具"></nav>
   <main id="mapwrap">
@@ -36,7 +37,9 @@
       <select id="ovSel"></select>
       <div id="legend"></div>
     </div>
+    <div id="guide" hidden></div>
     <div id="status" aria-live="polite"></div>
+    <button id="routeBtn" hidden>引き方：自動ルート</button>
     <div id="toasts"></div>
     <div id="zoomBtns"><button id="zIn" aria-label="拡大">＋</button><button id="zOut" aria-label="縮小">−</button></div>
   </main>

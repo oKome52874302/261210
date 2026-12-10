@@ -8,10 +8,16 @@ const zKey = z => ZDEF[z].key;
 const yearOf = m => 2027 + Math.floor(m / 12);
 
 /* ---------- 初期化 ---------- */
-function newState(seed, name, funds) {
+const DIFF = {
+  easy: { name: 'かんたん', funds: 1000000, dis: 0.35, go: false, water: 2500, grant: 1.3 },
+  normal: { name: 'ふつう', funds: 600000, dis: 1, go: true, water: 800, grant: 1 },
+  hard: { name: 'むずかしい', funds: 300000, dis: 1.3, go: true, water: 500, grant: 0.85 },
+};
+const DF = () => (S && DIFF[S.diff]) || DIFF.normal;
+function newState(seed, name, funds, diff) {
   T = genTerrain(seed);
   S = {
-    v: 1, seed, name, month: 0, funds, rates: { res: 6, prop: 1.4, corp: 6 },
+    v: 1, seed, name, month: 0, funds: funds ?? DIFF[diff || 'normal'].funds, diff: diff || 'normal', yearStart: { pop: 0, funds: funds ?? DIFF[diff || 'normal'].funds }, rates: { res: 6, prop: 1.4, corp: 6 },
     road: new Uint8Array(N), rail: new Uint8Array(N), zone: new Uint8Array(N), lvl: new Uint8Array(N), levee: new Uint8Array(N), cleared: new Uint8Array(N),
     facs: [], bonds: [], neighbors: NEIGHBOR_TPL.map(n => ({ ...n })), agree: {}, tips: {}, missions: {}, hist: [], log: [], events: {},
     econ: { phase: rnd() * 6.28, index: 1 }, approval: 60, grant: 0, streak: 0, lowAp: 0, promise: null, boost: {}, fid: 1,
@@ -165,7 +171,7 @@ function recomputeTotals() {
   for (const f of S.facs) { const d = FDEF[f.t]; if (f.conn) { t.jobs += d.jobs; t.jp += d.jobs; } }
   D.tot = t; D.asset = asset;
   // 上水・下水・ごみ
-  const u = { water: 800, waterDem: t.pop + t.jobs * 0.4, sewer: 0, waste: 0, wasteDem: t.pop + t.jobs * 0.3 };
+  const u = { water: DF().water, waterDem: t.pop + t.jobs * 0.4, sewer: 0, waste: 0, wasteDem: t.pop + t.jobs * 0.3 };
   for (const f of S.facs) { const d = FDEF[f.t]; if (!f.conn) continue; if (d.water) u.water += d.water; if (d.sewer) u.sewer += d.sewer; if (d.waste) u.waste += d.waste; }
   if (S.agree.water) u.water += 20000;
   if (S.agree.gomi) u.waste += 1e9;
@@ -348,7 +354,7 @@ function annualGrant() {
   const need = (t.pop * 0.42 + (t.roads + t.aves) * 1.2 + fu * 0.55 + (hasHall() ? 300 : 0)) * 12;
   const inc = 0.75 * standardTax() * 12;
   D.fiscalIdx = need > 0 ? inc / need : 0;
-  S.grant = Math.max(0, need - inc) * 0.92; S.fiscalIdx = D.fiscalIdx;
+  S.grant = Math.max(0, need - inc) * 0.92 * DF().grant; S.fiscalIdx = D.fiscalIdx;
 }
 function issueBond(amount) {
   if (D.debtRatio >= 25) return '実質公債費比率が25%以上のため、これ以上起債できません（早期健全化基準）。';
@@ -389,7 +395,7 @@ function updateNeighbors(yearly) {
 /* ---------- 災害・イベント ---------- */
 function disasters() {
   const m = S.month % 12 + 1;
-  if (m >= 6 && m <= 10 && rnd() < 0.055) {
+  if (m >= 6 && m <= 10 && rnd() < 0.055 * DF().dis) {
     let dmg = 0, n = 0;
     for (let i = 0; i < N; i++) { const f = floodEff(i); if (f < 0.3 || (!S.lvl[i] && D.facAt[i] < 0)) continue;
       if (S.lvl[i] && rnd() < f * 0.8) { dmg += ZDEF[S.zone[i]].val[S.lvl[i]] * 0.15; S.lvl[i]--; n++; } }
@@ -399,7 +405,7 @@ function disasters() {
       HOOK.tip('levee'); }
   }
   const bl = D.tot.built; if (bl > 20) {
-    const p = (0.012 + bl / 30000) * (S.agree.fire ? 0.7 : 1);
+    const p = (0.012 + bl / 30000) * (S.agree.fire ? 0.7 : 1) * DF().dis;
     if (rnd() < p) { for (let k = 0; k < 40; k++) { const i = (rnd() * N) | 0; if (!S.lvl[i] || D.cov.fire[i] > 0.5) continue;
       const x = i % W, y = (i / W) | 0; let c = 0;
       for (let yy = y - 1; yy <= y + 1; yy++) for (let xx = x - 1; xx <= x + 1; xx++) { if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; const j = yy * W + xx;
@@ -453,12 +459,13 @@ function tick() {
   updateNeighbors(S.month % 12 === 11);
   disasters(); neighborEvents();
   S.month++;
-  if (S.month % 12 === 0) annualGrant();
+  if (S.month % 12 === 0) { annualGrant(); const ys = S.yearStart || { pop: 0, funds: S.funds };
+    HOOK.year && HOOK.year(yearOf(S.month - 1), D.tot.pop - ys.pop, S.funds - ys.funds); S.yearStart = { pop: D.tot.pop, funds: S.funds }; }
   if (S.month === 1) annualGrant();
   checkMissions(); tipTriggers();
   S.hist.push({ m: S.month, pop: D.tot.pop, net: Math.round(D.fin.net), funds: Math.round(S.funds), jobs: D.tot.jobs }); if (S.hist.length > 600) S.hist.shift();
-  if (S.approval < 20 && D.tot.pop > 500) { S.lowAp++; if (S.lowAp === 6) HOOK.tip('recall'); if (S.lowAp >= 12) HOOK.gameover('リコール成立', '支持率20%未満が1年続き、住民投票で解職が決まりました。'); } else S.lowAp = 0;
-  if (S.funds < -300000 && !S.events.saisei) { S.events.saisei = 1; HOOK.gameover('財政再生団体に', '資金不足が30億円を超え、国の管理下で財政再建を進めることになりました。続けて遊ぶこともできます。'); }
+  if (S.approval < 20 && D.tot.pop > 500) { S.lowAp++; if (S.lowAp === 6) HOOK.tip('recall'); if (S.lowAp >= 12 && DF().go) HOOK.gameover('リコール成立', '支持率20%未満が1年続き、住民投票で解職が決まりました。'); } else S.lowAp = 0;
+  if (S.funds < -300000 && !S.events.saisei && DF().go) { S.events.saisei = 1; HOOK.gameover('財政再生団体に', '資金不足が30億円を超え、国の管理下で財政再建を進めることになりました。続けて遊ぶこともできます。'); }
   D.ver++;
 }
 function tipTriggers() {
@@ -495,7 +502,32 @@ function linePath(x0, y0, x1, y1) {
   else { for (const y of step(y0, y1)) pts.push([x0, y]); for (const x of step(x0, x1).slice(1)) pts.push([x, y1]); }
   return pts;
 }
-function planPath(tool, x0, y0, x1, y1) {
+// 自動ルート：建設費＋曲がりの手間が最小になる道筋（方向つきダイクストラ）
+function routePath(tool, x0, y0, x1, y1) {
+  const m = 14, bx0 = Math.max(0, Math.min(x0, x1) - m), by0 = Math.max(0, Math.min(y0, y1) - m), bx1 = Math.min(W - 1, Math.max(x0, x1) + m), by1 = Math.min(H - 1, Math.max(y0, y1) + m);
+  const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1, n = bw * bh * 4;
+  const dist = new Float64Array(n).fill(Infinity), par = new Int32Array(n).fill(-1), tc = new Float64Array(bw * bh).fill(-2);
+  const tcost = (x, y) => { const k = (y - by0) * bw + (x - bx0); if (tc[k] === -2) { const c = pathTileCost(tool, y * W + x); tc[k] = c === null ? -1 : c + 60; } return tc[k]; };
+  const hk = [], hv = [];
+  const push = (k, v) => { hk.push(k); hv.push(v); let c = hk.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (hk[p] <= hk[c]) break; [hk[p], hk[c]] = [hk[c], hk[p]]; [hv[p], hv[c]] = [hv[c], hv[p]]; c = p; } };
+  const pop = () => { const k = hk[0], v = hv[0], lk = hk.pop(), lv = hv.pop(); if (hk.length) { hk[0] = lk; hv[0] = lv; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let mm = c; if (l < hk.length && hk[l] < hk[mm]) mm = l; if (r < hk.length && hk[r] < hk[mm]) mm = r; if (mm === c) break; [hk[mm], hk[c]] = [hk[c], hk[mm]]; [hv[mm], hv[c]] = [hv[c], hv[mm]]; c = mm; } } return [k, v]; };
+  const st = tcost(x0, y0); if (st < 0) return null;
+  const s0 = ((y0 - by0) * bw + (x0 - bx0)) * 4; for (let d = 0; d < 4; d++) { dist[s0 + d] = st; push(st, s0 + d); }
+  const tgt = (y1 - by0) * bw + (x1 - bx0); let end = -1;
+  while (hk.length) {
+    const [dd, sidx] = pop(); if (dd > dist[sidx]) continue;
+    const cell = sidx >> 2, dir = sidx & 3; if (cell === tgt) { end = sidx; break; }
+    const cx = cell % bw + bx0, cy = ((cell / bw) | 0) + by0;
+    for (let nd = 0; nd < 4; nd++) { const [dx, dy] = DIRS[nd]; const nx = cx + dx, ny = cy + dy; if (nx < bx0 || ny < by0 || nx > bx1 || ny > by1) continue;
+      const c = tcost(nx, ny); if (c < 0) continue; const v = dd + c + (nd !== dir ? 350 : 0); const ni = ((ny - by0) * bw + (nx - bx0)) * 4 + nd;
+      if (v < dist[ni]) { dist[ni] = v; par[ni] = sidx; push(v, ni); } }
+  }
+  if (end < 0) return null;
+  const pts = []; for (let k = end; k >= 0; k = par[k]) { const c = k >> 2; pts.push([c % bw + bx0, ((c / bw) | 0) + by0]); }
+  return pts.reverse();
+}
+function planPath(tool, x0, y0, x1, y1, straight) {
+  if (!straight && tool !== 'levee' && (x0 !== x1 || y0 !== y1)) { const r = routePath(tool, x0, y0, x1, y1); if (r) { let cost = 0; for (const [x, y] of r) cost += pathTileCost(tool, y * W + x); return { cells: r.map(([x, y]) => [x, y, true]), cost: Math.round(cost), ok: true, routed: true }; } }
   const pts = linePath(x0, y0, x1, y1).filter(([x, y]) => x >= 0 && y >= 0 && x < W && y < H); let cost = 0, ok = pts.length > 0; const cells = [];
   for (const [x, y] of pts) { const i = y * W + x; const c = pathTileCost(tool, i); if (c === null) { ok = false; cells.push([x, y, false]); } else { cost += c; cells.push([x, y, true]); } }
   return { cells, cost: Math.round(cost), ok };
@@ -595,5 +627,8 @@ function deserialize(o) {
   T = genTerrain(o.seed); S = { ...o }; for (const k of ARR) S[k] = unrle(o[k], N);
   S.neighbors = o.neighbors.map(n => ({ ...n })); initDerived();
 }
+function score() { const t = D.tot; const ms = MISSIONS.filter(m => S.missions[m.id]).length;
+  const parts = { pop: t.pop, jobs: Math.round(t.jobs * 0.5), ap: Math.round(S.approval * 50), ms: ms * 1000, money: Math.round(Math.max(0, S.funds) / 100) };
+  return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts, ms }; }
 function fmtMoney(v) { const s = v < 0 ? '−' : ''; v = Math.abs(v); if (v >= 10000) return s + (v / 10000).toFixed(v >= 100000 ? 0 : 1) + '億円'; return s + Math.round(v).toLocaleString() + '万円'; }
 if (typeof module !== 'undefined') module.exports = {};

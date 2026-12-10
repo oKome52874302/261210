@@ -215,6 +215,7 @@ function draw() {
 }
 const OVS = {
   none: { n: 'なし' },
+  site: { n: '役場の適地', f: i => T.water[i] ? -1 : clamp(1 - T.slopeP[i] / 8, 0, 1) * (1 - floodEff(i)) * (T.dRiver[i] < 18 ? 1 : 0.6) * (T.forest[i] && !S.cleared[i] ? 0.75 : 1), ramp: ['#ffffff00', '#e2f0c8', '#8cc66a', '#2f7a2a'], lo: () => '不向き', hi: () => '平らで水害に強い' },
   lv: { n: '地価', f: i => T.water[i] ? -1 : clamp(D.lv[i] / 1.1, 0, 1), ramp: ['#fff6d5', '#f7b267', '#e8618c', '#7a1f6b'], lo: () => '1万円/㎡', hi: () => '25万円/㎡+' },
   flood: { n: '浸水リスク', f: i => T.water[i] ? -1 : floodEff(i), ramp: ['#ffffff00', '#9bd0ee', '#2f7fd0', '#173f8a'], lo: () => '低', hi: () => '高（3m以上）' },
   elev: { n: '標高', f: i => T.water[i] ? -1 : clamp(Math.sqrt(Math.max(0, T.elev[i]) / 450), 0, 1), ramp: ['#4f9f5a', '#c8d47a', '#e8c27a', '#a8551b'], lo: () => '0m', hi: () => '450m' },

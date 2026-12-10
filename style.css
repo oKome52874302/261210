@@ -48,13 +48,21 @@ button:disabled{opacity:.45;cursor:not-allowed}
 #ovBar select{min-height:40px;border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:0 8px;font-size:16px}
 #legend{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute)}
 #legend i{display:block;width:110px;height:10px;border-radius:5px;border:1px solid var(--line)}
-#status{position:absolute;left:12px;top:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:13px;max-width:min(420px,calc(100% - 90px));pointer-events:none}
+#guide{position:absolute;left:50%;transform:translateX(-50%);top:12px;display:flex;align-items:center;gap:10px;background:var(--panel);border:2px solid var(--ink);border-radius:14px;padding:8px 8px 8px 14px;width:min(560px,calc(100% - 24px));box-shadow:0 6px 20px rgba(0,0,0,.14);z-index:2}
+#guide[hidden]{display:none}
+#guide>div{flex:1;display:flex;flex-direction:column;font-size:13px;line-height:1.4}
+#guide b{font-size:16px}
+#guide .primary{flex:none;white-space:nowrap}
+#guide #gX{flex:none;width:44px;padding:0;font-size:18px;border:0}
+#routeBtn{position:absolute;right:68px;bottom:12px;font-size:13px;background:var(--panel)}
+#routeBtn[hidden]{display:none}
+#status{position:absolute;left:12px;top:96px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:13px;max-width:min(420px,calc(100% - 90px));pointer-events:none}
 #status:empty{display:none}
 #status b{font-size:15px}
 #status .warn{color:var(--bad)}
 #zoomBtns{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
 #zoomBtns button{width:44px;padding:0;font-size:20px}
-#toasts{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100% - 24px));pointer-events:none}
+#toasts{position:absolute;right:12px;top:96px;display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100% - 24px));pointer-events:none}
 .toast{pointer-events:auto;background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--ink);border-radius:10px;padding:10px 12px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.12);animation:pop .25s ease-out}
 .toast b{display:block;font-size:15px;margin-bottom:2px}
 .toast.tip{border-left-color:var(--brown)}
@@ -158,9 +166,19 @@ svg.spark{width:100%;height:90px;display:block}
   #top{padding:6px 10px}
   #top button{min-height:40px}
   .speed button{min-width:37px;padding:0 4px}
-  #sideBtn,#menuBtn{padding:0 8px}
+  #top{gap:6px}
+  #undoBtn,#sideBtn,#menuBtn{padding:0 8px}
+  .speed button{min-width:33px}
+  #menuBtn .ml{display:none}
+  #menuBtn::before{content:"☰";font-size:18px}
+  #guide{top:8px;padding:6px 6px 6px 10px;gap:6px}
+  #guide b{font-size:14px}
+  #guide>div span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  #routeBtn{right:68px;bottom:70px}
   .brand b{font-size:16px}
   #ovBar label{display:none}
-  #status{max-width:calc(100% - 24px);top:auto;bottom:70px}
-  #toasts{top:8px}
+  #status{max-width:calc(100% - 24px);top:auto;bottom:124px}
+  #toasts{top:84px}
+  .toast.tip>div{display:none}
+  .toast{padding:8px 10px}
 }
