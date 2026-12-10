@@ -67,11 +67,11 @@ function drawBuilding(g, i, x, y, z) {
   }
   if (simple && zz !== 6) { g.fillStyle = zc; g.fillRect(X + 1, Y + 1, TS - 2, TS - 2); return; }
   if (zz === 1) {
-    const n = [0, 2, 3, 4][l]; const spots = [[1, 1], [9, 2], [2, 9], [9, 9]];
-    g.fillStyle = R.dark ? '#24302c' : '#e9eedb'; g.fillRect(X, Y, TS, TS);
-    for (let k = 0; k < n; k++) { const [sx, sy] = spots[(k + Math.floor(h * 4)) % 4]; const rc = ROOFS[Math.floor(hash2(x * 4 + k, y, 3) * ROOFS.length)];
-      const hx = X + sx, hy = Y + sy, w = 6, d = 5; g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(hx + 1, hy + 1, w, d);
-      g.fillStyle = p.wall; g.fillRect(hx, hy + 2, w, d - 2); g.fillStyle = rc; g.fillRect(hx, hy - 1, w, 3); g.fillStyle = shade(rc, 0.75); g.fillRect(hx, hy + 1, w, 1.5); }
+    const rc = ROOFS[Math.floor(h * ROOFS.length)], w = [0, 8, 10, 12][l], d = [0, 7, 8, 10][l];
+    const hx = X + (TS - w) / 2 + (h - 0.5) * 2, hy = Y + (TS - d) / 2 + 1;
+    g.fillStyle = 'rgba(0,0,0,.16)'; g.fillRect(hx + 1.5, hy + 1.5, w, d);
+    g.fillStyle = p.wall; g.fillRect(hx, hy + d * 0.45, w, d * 0.55);
+    g.fillStyle = rc; g.fillRect(hx, hy - 1, w, d * 0.5 + 1); g.fillStyle = shade(rc, 0.78); g.fillRect(hx, hy + d * 0.3, w, d * 0.2);
   } else if (zz === 2) {
     const hh = [0, 4, 9, 17][l]; const top = R.dark ? '#c7cbbd' : '#ecebdf', fr = R.dark ? '#8f9488' : '#c9c6b6';
     box(g, X + 2, Y + 4, 12, 10, hh, top, fr);
@@ -103,7 +103,7 @@ function drawBuilding(g, i, x, y, z) {
     g.strokeStyle = mark; g.lineWidth = 1;
     if (crop === 1) { for (const dx of [5, 11]) { g.beginPath(); g.moveTo(X + dx - 1, Y + 5); g.lineTo(X + dx - 1, Y + 11); g.moveTo(X + dx + 1, Y + 5); g.lineTo(X + dx + 1, Y + 11); g.stroke(); } }
     else if (crop === 0) { for (let r = 3; r < TS; r += 3) { g.beginPath(); g.moveTo(X + 2, Y + r); g.lineTo(X + TS - 2, Y + r); g.stroke(); } }
-    else { g.fillStyle = mark; for (let k = 0; k < 3; k++) { g.beginPath(); g.arc(X + 4 + k * 4, Y + 5 + (k % 2) * 5, 1, 0, 7); g.fill(); } }
+    else { g.beginPath(); g.moveTo(X + 2, Y + 8); g.lineTo(X + TS - 2, Y + 8); g.stroke(); }
   }
 }
 function drawSymbol(g, sym, cx, cy, r) {
@@ -129,7 +129,7 @@ const FCOL = { cityhall: '#c9b48a', school: '#d9c7a0', hospital: '#e6e0e6', poli
 function drawFacility(g, f) {
   const d = FDEF[f.t], X = f.x * TS, Y = f.y * TS, w = d.w * TS, h = d.h * TS, p = P();
   g.fillStyle = p.pad; g.fillRect(X + 1, Y + 1, w - 2, h - 2);
-  if (f.t === 'park' || f.t === 'bigpark') { g.fillStyle = FCOL[f.t]; g.fillRect(X + 1, Y + 1, w - 2, h - 2); g.fillStyle = '#5f9a4d'; for (let k = 0; k < d.w * d.h * 2; k++) { g.beginPath(); g.arc(X + 3 + hash2(f.id, k, 1) * (w - 6), Y + 3 + hash2(f.id, k, 2) * (h - 6), 2, 0, 7); g.fill(); } }
+  if (f.t === 'park' || f.t === 'bigpark') { g.fillStyle = FCOL[f.t]; g.fillRect(X + 1, Y + 1, w - 2, h - 2); g.strokeStyle = R.dark ? 'rgba(255,255,255,.25)' : 'rgba(255,255,255,.8)'; g.lineWidth = 2; g.beginPath(); g.moveTo(X + 3, Y + h / 2); g.lineTo(X + w - 3, Y + h / 2); g.moveTo(X + w / 2, Y + 3); g.lineTo(X + w / 2, Y + h - 3); g.stroke(); }
   else if (f.t === 'solar') { g.fillStyle = FCOL.solar; for (let yy = Y + 3; yy < Y + h - 3; yy += 5) g.fillRect(X + 3, yy, w - 6, 3.5); }
   else if (f.t === 'station') { g.fillStyle = R.dark ? '#d9d3c6' : '#fff'; g.fillRect(X + 2, Y + 4, w - 4, h - 8); g.strokeStyle = p.ink; g.lineWidth = 1.2; g.strokeRect(X + 2, Y + 4, w - 4, h - 8); }
   else { const hh = d.w >= 3 ? 7 : d.w >= 2 ? 5 : 3; box(g, X + 3, Y + 4, w - 6, h - 7, hh, FCOL[f.t], shade(FCOL[f.t], 0.78));
@@ -147,13 +147,18 @@ function draw() {
   g.imageSmoothingEnabled = true; g.drawImage(R.terr, 0, 0);
   const x0 = Math.max(0, Math.floor(cam.x / TS) - 1), y0 = Math.max(0, Math.floor(cam.y / TS) - 1);
   const x1 = Math.min(W - 1, Math.ceil((cam.x + R.vw / cam.z) / TS) + 1), y1 = Math.min(H - 1, Math.ceil((cam.y + R.vh / cam.z) / TS) + 2);
-  // 森林・堤防
+  // 森林：点の集まりではなく、やわらかい面で塗る
+  if (R.forestVer !== D.ver + (R.dark ? 'd' : 'l')) {
+    R.forestVer = D.ver + (R.dark ? 'd' : 'l'); if (!R.fc) { R.fc = document.createElement('canvas'); R.fc.width = W; R.fc.height = H; }
+    const fg = R.fc.getContext('2d'), img = fg.createImageData(W, H), c = hex2rgb(p.tree);
+    for (let i = 0; i < N; i++) { if (!(T.forest[i] && !S.cleared[i] && !S.zone[i] && !S.road[i] && !S.rail[i] && D.facAt[i] < 0)) continue;
+      img.data[i * 4] = c[0]; img.data[i * 4 + 1] = c[1]; img.data[i * 4 + 2] = c[2]; img.data[i * 4 + 3] = R.dark ? 150 : 105; }
+    fg.putImageData(img, 0, 0);
+  }
+  g.imageSmoothingEnabled = true; g.drawImage(R.fc, 0, 0, W * TS, H * TS);
+  // 堤防
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * W + x;
-    if (T.forest[i] && !S.cleared[i] && !S.zone[i] && !S.road[i] && !S.rail[i] && D.facAt[i] < 0) {
-      if (R.cam.z < 0.55) { g.fillStyle = p.tree + '88'; g.fillRect(x * TS, y * TS, TS, TS); continue; }
-      for (let k = 0; k < 2; k++) { const tx = x * TS + 4 + hash2(x, y, k) * 8, ty = y * TS + 4 + hash2(y, x, k + 5) * 8; g.fillStyle = 'rgba(0,0,0,.12)'; g.beginPath(); g.arc(tx + 1.2, ty + 1.2, 3.2, 0, 7); g.fill(); g.fillStyle = p.tree; g.beginPath(); g.arc(tx, ty, 3.2, 0, 7); g.fill(); g.fillStyle = p.treeHi; g.beginPath(); g.arc(tx - 1, ty - 1, 1.4, 0, 7); g.fill(); }
-    }
     if (S.levee[i]) { const X = x * TS, Y = y * TS; g.fillStyle = R.dark ? '#5a4a36' : '#cdb48a'; g.fillRect(X + 2, Y + 2, TS - 4, TS - 4); g.strokeStyle = '#a8551b'; g.lineWidth = 1.2; g.strokeRect(X + 2, Y + 2, TS - 4, TS - 4); for (let k = 4; k < TS - 2; k += 3) { g.beginPath(); g.moveTo(X + k, Y + 2); g.lineTo(X + k, Y + 5); g.stroke(); } }
   }
   // 区画（空き地と農地）
