@@ -1,0 +1,383 @@
+'use strict';
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const SPEEDS = [0, 1400, 600, 220];
+const U = { tool: 'inspect', speed: 1, last: 0, tab: 'ov', drag: null, ptrs: new Map(), pinch: null, modalOpen: false, evq: [], tipq: [], lastTip: 0, inspect: -1, prevPop: 0, ver: -1, panelVer: -1, saveKey: 'zero-city-save-v1' };
+const fmtN = v => Math.round(v).toLocaleString('ja-JP');
+const pct = v => (v * 100).toFixed(0) + '%';
+
+/* ---------- フック ---------- */
+HOOK.tip = id => { if (!id || !TIPS[id] || S.tips[id] !== undefined) return; S.tips[id] = S.month; U.tipq.push(id); };
+HOOK.toast = (t, b) => toast(t, b);
+HOOK.event = e => { U.evq.push(e); };
+HOOK.gameover = (t, b) => { U.evq.push({ title: t, body: b, choices: [{ t: '続ける' }, { t: '新しい街をつくる', fx: () => setTimeout(newGameDialog, 50) }] }); };
+
+function toast(title, body, cls = '', btn) {
+  const el = document.createElement('div'); el.className = 'toast ' + cls;
+  el.innerHTML = `<b>${esc(title)}</b><div>${esc(body || '')}</div>`;
+  if (btn) { const b = document.createElement('button'); b.textContent = btn.t; b.onclick = () => { btn.fn(); el.remove(); }; el.appendChild(b); }
+  $('#toasts').prepend(el); const mx = innerWidth < 600 ? 1 : 2; while ($('#toasts').children.length > mx) $('#toasts').lastChild.remove();
+  setTimeout(() => el.remove(), btn ? 9000 : 5000);
+}
+function showTip(id) { const t = TIPS[id]; modal(`<p class="cat">Tips ／ ${esc(t.cat)}</p><h2>${esc(t.t)}</h2><p>${esc(t.b)}</p><div class="choices"><button class="primary" data-close>閉じる</button></div>`); }
+
+/* ---------- モーダル ---------- */
+function modal(html, onReady) {
+  U.modalOpen = true; $('#mBody').innerHTML = html; $('#modal').hidden = false;
+  $('#mBody').querySelectorAll('[data-close]').forEach(b => b.onclick = closeModal);
+  onReady && onReady($('#mBody'));
+  const f = $('#mBody').querySelector('button,input,select'); f && f.focus();
+}
+function closeModal() { $('#modal').hidden = true; U.modalOpen = false; R.dirty = true; renderPanel(true); renderTop(); }
+function runEvents() {
+  if (U.modalOpen || !U.evq.length) return;
+  const e = U.evq.shift();
+  modal(`<p class="cat">${S.month ? yearOf(S.month - 1) + '年' + ((S.month - 1) % 12 + 1) + '月' : ''}</p><h2>${esc(e.title)}</h2><p>${esc(e.body)}</p>${e.tip ? `<p><button class="ghost" id="evTip">Tips：${esc(TIPS[e.tip].t)}</button></p>` : ''}<div class="choices">${e.choices.map((c, k) => `<button data-k="${k}" class="${k ? '' : 'primary'}">${esc(c.t)}</button>`).join('')}</div>`, el => {
+    el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const c = e.choices[+b.dataset.k]; closeModal(); c.fx && c.fx(); D.dirtyNet = true; R.dirty = true; renderTop(); renderPanel(true); });
+    const tb = el.querySelector('#evTip'); if (tb) tb.onclick = () => { HOOK.tip(e.tip); const t = TIPS[e.tip]; alertTip(t); };
+  });
+  if (e.tip) HOOK.tip(e.tip);
+}
+function alertTip(t) { const box = document.createElement('div'); box.className = 'insp'; box.innerHTML = `<h4>${esc(t.t)}</h4><p style="margin:0;font-size:14px">${esc(t.b)}</p>`; const ev = $('#evTip'); if (ev) ev.replaceWith(box); }
+function flushTips(now) {
+  if (!U.tipq.length || now - U.lastTip < 3500) return;
+  const id = U.tipq.shift(), t = TIPS[id]; U.lastTip = now;
+  toast(t.t, t.b.slice(0, 56) + '…', 'tip', { t: 'Tips を読む', fn: () => showTip(id) });
+}
+
+/* ---------- 道具 ---------- */
+function buildTools() {
+  let g = '', h = '';
+  for (const t of TOOLS) {
+    if (t.g !== g) { g = t.g; h += `<div class="tg">${esc(g)}</div>`; }
+    let icon;
+    if (t.swatch) icon = `<span class="sw" style="background:${t.swatch}"></span>`;
+    else if (t.fac) icon = `<canvas class="gl" width="52" height="52" data-sym="${FDEF[t.fac].sym}" style="border:0;background:none"></canvas>`;
+    else icon = `<span class="gl">${esc(t.glyph)}</span>`;
+    h += `<button class="tool${t.id === U.tool ? ' on' : ''}" data-tool="${t.id}" title="${esc(t.name + '：' + t.desc)}">${icon}<span>${esc(t.name)}</span></button>`;
+  }
+  $('#tools').innerHTML = h;
+  $('#tools').querySelectorAll('canvas[data-sym]').forEach(c => { const g2 = c.getContext('2d'); g2.scale(2, 2); drawSymbol(g2, c.dataset.sym, 13, 13, 11); });
+  $('#tools').onclick = e => { const b = e.target.closest('.tool'); if (!b) return; setTool(b.dataset.tool); };
+}
+function setTool(id) {
+  U.tool = id; document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === id)); R.preview = null; R.dirty = true;
+  const t = TOOLS.find(x => x.id === id); setStatus(`<b>${esc(t.name)}</b><br>${esc(t.desc)}${t.fac ? `<br>建設費 ${fmtMoney(FDEF[t.fac].cost)}・維持費 月${fmtN(FDEF[t.fac].up)}万円` : ''}`);
+  if (id === 'inspect') setTimeout(() => { if (U.tool === 'inspect') setStatus(''); }, 2500);
+}
+function setStatus(h) { $('#status').innerHTML = h; }
+
+/* ---------- 入力 ---------- */
+function bindInput() {
+  const cv = R.cv;
+  cv.addEventListener('contextmenu', e => e.preventDefault());
+  cv.addEventListener('pointerdown', e => {
+    cv.setPointerCapture(e.pointerId); U.ptrs.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+    if (U.ptrs.size === 2) { const [a, b] = [...U.ptrs.values()]; U.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; U.drag = null; R.preview = null; return; }
+    const [tx, ty] = screenToTile(e.offsetX, e.offsetY);
+    const pan = e.button === 1 || e.button === 2 || U.space;
+    U.drag = { sx: e.offsetX, sy: e.offsetY, lx: e.offsetX, ly: e.offsetY, tx, ty, pan, moved: false, cam: { ...R.cam } };
+  });
+  cv.addEventListener('pointermove', e => {
+    if (U.ptrs.has(e.pointerId)) U.ptrs.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+    if (U.pinch && U.ptrs.size === 2) { const [a, b] = [...U.ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      R.cam.x -= (mx - U.pinch.mx) / R.cam.z; R.cam.y -= (my - U.pinch.my) / R.cam.z; zoomAt(mx, my, d / U.pinch.d); U.pinch = { d, mx, my }; return; }
+    const [tx, ty] = screenToTile(e.offsetX, e.offsetY); const inMap = tx >= 0 && ty >= 0 && tx < W && ty < H;
+    const hv = inMap ? ty * W + tx : -1; if (hv !== R.hover) { R.hover = hv; R.dirty = true; if (!U.drag && U.tool === 'inspect' && hv >= 0 && e.pointerType === 'mouse') hoverInfo(hv); }
+    const dr = U.drag; const t = TOOLS.find(x => x.id === U.tool);
+    if (dr) {
+      if (Math.hypot(e.offsetX - dr.sx, e.offsetY - dr.sy) > 6) dr.moved = true;
+      if (dr.pan || ((t.kind === 'inspect' || t.kind === 'place') && dr.moved)) { dr.pan = true; R.cam.x -= (e.offsetX - dr.lx) / R.cam.z; R.cam.y -= (e.offsetY - dr.ly) / R.cam.z; clampCam(); dr.lx = e.offsetX; dr.ly = e.offsetY; R.dirty = true; return; }
+      dr.lx = e.offsetX; dr.ly = e.offsetY;
+      if (inMap || true) updatePreview(dr.tx, dr.ty, clamp(tx, 0, W - 1), clamp(ty, 0, H - 1));
+    } else if (t.kind === 'place' && inMap) updatePreview(tx, ty, tx, ty);
+  });
+  const up = e => {
+    U.ptrs.delete(e.pointerId); if (U.pinch) { if (U.ptrs.size < 2) U.pinch = null; U.drag = null; return; }
+    const dr = U.drag; U.drag = null; if (!dr) return;
+    const t = TOOLS.find(x => x.id === U.tool);
+    if (dr.pan && dr.moved) return;
+    const [tx, ty] = screenToTile(e.offsetX, e.offsetY); const ex = clamp(tx, 0, W - 1), ey = clamp(ty, 0, H - 1);
+    if (t.kind === 'inspect') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) { U.inspect = ty * W + tx; R.sel = U.inspect; openSide(); U.tab = 'ov'; renderTabs(); renderPanel(true); R.dirty = true; } return; }
+    if (dr.pan) return;
+    commit(t, dr.tx, dr.ty, ex, ey);
+  };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { U.ptrs.delete(e.pointerId); U.drag = null; U.pinch = null; R.preview = null; R.dirty = true; });
+  cv.addEventListener('pointerleave', () => { if (!U.drag) { R.hover = -1; if (TOOLS.find(x => x.id === U.tool).kind === 'place') R.preview = null; R.dirty = true; } });
+  cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+  addEventListener('keydown', e => {
+    if (e.target.matches('input,select,textarea')) return;
+    if (e.key === 'Escape') { if (U.modalOpen) closeModal(); else setTool('inspect'); }
+    if (e.key === ' ') { e.preventDefault(); U.space = true; if (!e.repeat) setSpeed(U.speed ? 0 : (U.prevSpeed || 1)); }
+    if (e.key === '+' || e.key === ';') zoomAt(R.vw / 2, R.vh / 2, 1.25); if (e.key === '-') zoomAt(R.vw / 2, R.vh / 2, 0.8);
+  });
+  addEventListener('keyup', e => { if (e.key === ' ') U.space = false; });
+  $('#zIn').onclick = () => zoomAt(R.vw / 2, R.vh / 2, 1.3); $('#zOut').onclick = () => zoomAt(R.vw / 2, R.vh / 2, 1 / 1.3);
+}
+function updatePreview(x0, y0, x1, y1) {
+  const t = TOOLS.find(x => x.id === U.tool); let pv = null, txt = '';
+  if (t.kind === 'path') { pv = planPath(t.id, x0, y0, x1, y1); txt = `${t.name} ${pv.cells.length}マス：${fmtMoney(pv.cost)}${pv.ok ? '' : '<br><span class="warn">通れないマスがあります</span>'}`;
+    const br = pv.cells.filter(([x, y]) => T.water[y * W + x]).length; if (br && t.id !== 'levee') txt += `<br>うち橋 ${br}マス`; }
+  else if (t.kind === 'rect' && t.zone) { pv = planZone(t.zone, x0, y0, x1, y1); txt = `${t.name} ${pv.n}マス：${fmtMoney(pv.cost)}`; if (pv.cells.some(([x, y, ok]) => !ok && T.slopeP[y * W + x] > 15)) txt += '<br><span class="warn">傾斜15%超のマスは指定できません</span>';
+    const fl = pv.cells.filter(([x, y, ok]) => ok && floodEff(y * W + x) > 0.4).length; if (fl) txt += `<br><span class="warn">浸水リスクの高いマスが ${fl} あります</span>`; }
+  else if (t.kind === 'rect') { pv = planBulldoze(x0, y0, x1, y1); txt = `撤去 ${pv.n}マス：${fmtMoney(pv.cost)}`; }
+  else if (t.kind === 'place') { const c = checkFac(t.fac, x1, y1); pv = { cells: [], fac: t.fac, x: x1, y: y1, ok: c.ok }; txt = `<b>${esc(FDEF[t.fac].name)}</b>　${c.ok ? fmtMoney(c.cost) : `<span class="warn">${esc(c.why)}</span>`}`; }
+  if (pv && pv.cost > S.funds) txt += '<br><span class="warn">資金が足りません</span>';
+  R.preview = pv; R.dirty = true; setStatus(txt);
+}
+function commit(t, x0, y0, x1, y1) {
+  let err = null;
+  if (t.kind === 'path') err = applyPath(t.id, planPath(t.id, x0, y0, x1, y1));
+  else if (t.kind === 'rect' && t.zone) err = applyZone(t.zone, planZone(t.zone, x0, y0, x1, y1));
+  else if (t.kind === 'rect') err = applyBulldoze(planBulldoze(x0, y0, x1, y1));
+  else if (t.kind === 'place') { err = placeFac(t.fac, x1, y1); if (!err && FDEF[t.fac].unique) setTool('inspect'); }
+  R.preview = null; R.dirty = true;
+  if (err) { setStatus(`<span class="warn">${esc(err)}</span>`); return; }
+  if (D.dirtyNet) rebuildNetwork(); if (D.dirtyCov) rebuildCoverage(); recomputeTotals(); computeFields();
+  setStatus(''); renderTop(); renderPanel(true);
+}
+function hoverInfo(i) {
+  const x = i % W, y = (i / W) | 0; const parts = [`<b>${x}, ${y}</b>　標高 ${elevM(T, i)}m・傾斜 ${T.slopeP[i].toFixed(0)}%`];
+  if (T.water[i]) parts.push(T.water[i] === 2 ? '海' : '川'); else parts.push(`地価 ${fmtN(D.price[i] / 1000) }千円/㎡・浸水 ${riskWord(floodEff(i))}`);
+  setStatus(parts.join('<br>'));
+}
+const riskWord = v => v > 0.6 ? '高い' : v > 0.3 ? 'あり' : v > 0.05 ? '低い' : 'ほぼなし';
+
+/* ---------- 上部バー ---------- */
+function renderTop() {
+  if (!S || !D) return;
+  $('#cityName').textContent = S.name; $('#date').textContent = `${yearOf(S.month)}年${S.month % 12 + 1}月`;
+  $('#kFunds').textContent = fmtMoney(S.funds); $('#kFunds').className = 'num' + (S.funds < 0 ? ' down' : '');
+  const n = D.fin ? D.fin.net : 0; $('#kNet').textContent = D.fin ? (n >= 0 ? '+' : '') + fmtMoney(n).replace('−', '-') + '/月' : ''; $('#kNet').className = 'num ' + (n >= 0 ? 'up' : 'down');
+  $('#kPop').textContent = fmtN(D.tot.pop) + '人';
+  const h = S.hist, d = h.length > 12 ? D.tot.pop - h[h.length - 13].pop : 0; $('#kPopD').textContent = h.length > 12 ? (d >= 0 ? '+' : '') + fmtN(d) + '/年' : ''; $('#kPopD').className = 'num ' + (d >= 0 ? 'up' : 'down');
+  $('#kAp').textContent = Math.round(S.approval) + '%'; $('#kAp').className = 'num' + (S.approval < 30 ? ' down' : '');
+}
+function setSpeed(s) { if (s && !U.speed) U.last = performance.now(); if (!s && U.speed) U.prevSpeed = U.speed; U.speed = s; document.querySelectorAll('.speed button').forEach(b => b.classList.toggle('on', +b.dataset.sp === s)); }
+
+/* ---------- 右パネル ---------- */
+function renderTabs() { document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === U.tab)); }
+function renderPanel(force) {
+  if (!S || !D) return;
+  if (!force && U.panelVer === D.ver) return; U.panelVer = D.ver;
+  const el = $('#panel'), st = el.scrollTop; const f = { ov: panelOverview, fin: panelFinance, nb: panelNeighbors, ms: panelMissions, tips: panelTips }[U.tab];
+  if (U.tab === 'fin' && el.contains(document.activeElement) && document.activeElement.type === 'range') { updateFinNumbers(); return; }
+  el.innerHTML = f(); el.scrollTop = st; bindPanel(el);
+}
+function warnings() {
+  const w = [], u = D.util, t = D.tot;
+  if (!hasHall()) w.push(['役場がありません', '左の「公共施設 → 役場」を、平らで浸水しにくい場所に建てましょう。']);
+  else if (D.mainComp < 0) w.push(['役場が道路に接していません', '役場の2マス以内に道路を通しましょう。']);
+  if (hasHall() && !S.neighbors.some(n => n.conn)) w.push(['外とつながっていません', '地図の端にある隣町の道路（ラベル付き）まで道路を伸ばしましょう。通勤先・市場ができます。']);
+  if (u.waterShort) w.push(['水が足りません', `需要 ${fmtN(u.waterDem)}人分 ／ 供給 ${fmtN(u.water)}人分。井戸・浄水場・広域水道を。水不足の間は住宅・商業・工業が育たず、少しずつ減ります。`]);
+  if (u.wasteShort) w.push(['ごみが処理しきれません', '清掃工場を建てるか、潮見市と広域ごみ処理の協定を。地価と支持率が下がります。']);
+  const un = S.facs.filter(f => !f.conn || (f.t === 'station' && !f.active)); if (un.length) w.push([`機能していない施設が ${un.length} か所`, '地図で点線の枠の施設です。主要な道路網から2マス以内に道路が必要です（駅は線路で他の駅か隣町に通じていること）。']);
+  if (D.flow.unempRate > 0.08 && t.pop > 200) w.push([`失業率 ${pct(D.flow.unempRate)}`, '働く場所が足りません。工業・商業を増やすか、隣町への通勤路を整えましょう。']);
+  if (S.funds < 0) w.push(['資金不足', '一時借入金に月0.2%の利子がかかっています。起債・増税・支出の見直しを。']);
+  if (D.avgCong > 0.9) w.push(['渋滞がひどい', '「交通量」表示で赤い道路を探し、幹線道路への格上げや迂回路、駅の整備を。']);
+  return w;
+}
+function meter(lbl, v) { const p = Math.abs(v) * 50; const c = v >= 0 ? 'var(--good)' : 'var(--bad)'; return `<div class="meter"><span>${lbl}</span><div class="bar"><i style="${v >= 0 ? 'left:50%' : `left:${50 - p}%`};width:${p}%;background:${c}"></i></div><span class="v num">${v >= 0 ? '+' : ''}${(v * 100).toFixed(0)}</span></div>`; }
+function inspectHtml(i) {
+  const x = i % W, y = (i / W) | 0, z = S.zone[i], l = S.lvl[i], fk = D.facAt[i];
+  let title = T.water[i] ? (T.water[i] === 2 ? '海' : '川') : '未利用地';
+  if (T.forest[i] && !S.cleared[i]) title = '森林';
+  if (z) title = ZDEF[z].name + (l ? `（レベル${l}）` : '（空き区画）');
+  if (S.road[i]) title = (S.road[i] === 2 ? '幹線道路' : '道路') + (T.water[i] ? '（橋）' : '') + (S.rail[i] ? '・踏切' : '');
+  else if (S.rail[i]) title = '鉄道';
+  if (S.levee[i]) title = '堤防';
+  if (fk >= 0) { const f = S.facs[fk]; title = FDEF[f.t].name + (f.conn && (f.t !== 'station' || f.active) ? '' : '（機能していません）'); }
+  const rows = [['位置', `${x}, ${y}`], ['標高・傾斜', `${elevM(T, i)}m・${T.slopeP[i].toFixed(1)}%`]];
+  if (!T.water[i]) {
+    rows.push(['地価', `${fmtN(D.price[i])}円/㎡`], ['浸水リスク', riskWord(floodEff(i)) + (D.levProt[i] > 0 ? '（堤防で軽減）' : '')], ['肥沃度・地下水', `${pct(T.fert[i])}・${pct(T.gw[i])}`], ['汚染', D.pol[i] > 0.05 ? pct(D.pol[i]) : 'なし'],
+      ['道路まで', D.accDist[i] <= 5 ? D.accDist[i] + 'マス' : 'なし（建物が建たない）']);
+    const sv = [['school', '学校'], ['hospital', '病院'], ['police', '警察'], ['fire', '消防'], ['park', '公園'], ['station', '駅']].filter(([k]) => D.cov[k][i] > 0).map(a => a[1]);
+    rows.push(['サービス', sv.length ? sv.join('・') : 'なし']);
+  }
+  if (z && l) { const p = ZDEF[z].pop[l], j = ZDEF[z].jobs[l]; rows.push(['人口・雇用', `${p}人・${j}人`]); }
+  if (z && z !== 6) rows.push(['目標レベル', `${targetLevel(z, i)}（地価・需要で変化）`]);
+  if (z === 6) rows.push(['作物', ['園芸（野菜）', '稲作', '牧草・酪農'][D.crop[i]] + `（市場まで道路${D.distMkt[i] < 1e8 ? Math.round(D.distMkt[i] * 50) + 'm' : '不通'}）`]);
+  if (z === 5) rows.push(['出口まで', D.distOut[i] < 1e8 ? Math.round(D.distOut[i] * 0.05 * 10) / 10 + 'km（ウェーバー）' : '不通']);
+  if (S.road[i]) rows.push(['交通量', `${fmtN(D.traffic[i])}台/朝・混雑度 ${pct(D.cong[i])}`]);
+  return `<div class="insp"><h4>${esc(title)}</h4><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></div>`;
+}
+function spark(key, color, label) {
+  const h = S.hist.slice(-120); if (h.length < 2) return '';
+  const vs = h.map(x => x[key]), mn = Math.min(0, ...vs), mx = Math.max(1, ...vs), Wd = 300, Hd = 90;
+  const pts = vs.map((v, k) => `${(k / (vs.length - 1) * Wd).toFixed(1)},${(Hd - 6 - (v - mn) / (mx - mn) * (Hd - 14)).toFixed(1)}`).join(' ');
+  const zero = Hd - 6 - (0 - mn) / (mx - mn) * (Hd - 14);
+  return `<div class="chartcap"><span>${label}</span><span class="num">${fmtN(vs[vs.length - 1])}</span></div><svg class="spark" viewBox="0 0 ${Wd} ${Hd}" preserveAspectRatio="none"><line x1="0" x2="${Wd}" y1="${zero}" y2="${zero}" stroke="currentColor" stroke-opacity=".25"/><polygon points="0,${zero} ${pts} ${Wd},${zero}" fill="${color}" fill-opacity=".15"/><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function panelOverview() {
+  const t = D.tot, f = D.flow, w = warnings();
+  let h = U.inspect >= 0 ? inspectHtml(U.inspect) : '';
+  if (w.length) h += `<ul class="warns">${w.map(([a, b]) => `<li><b>${esc(a)}</b><br>${esc(b)}</li>`).join('')}</ul>`;
+  h += `<h3>需要</h3>${DEMAND_KEYS.map(([k, n]) => meter(n, D.dem[k])).join('')}`;
+  h += `<h3>まちの姿</h3><div class="stats">
+    <div class="stat"><span>人口</span><b class="num">${fmtN(t.pop)}人</b><small>就業者 ${fmtN(f.workers)}人</small></div>
+    <div class="stat"><span>市内の雇用</span><b class="num">${fmtN(t.jobs)}人</b><small>商${fmtN(t.jc)}・業${fmtN(t.jo)}・工${fmtN(t.ji)}・農${fmtN(t.ja)}・公${fmtN(t.jp)}</small></div>
+    <div class="stat"><span>失業率</span><b class="num">${pct(f.unempRate)}</b><small>市外へ通勤 ${fmtN(f.outCommute)}人</small></div>
+    <div class="stat"><span>昼夜間人口比率</span><b class="num">${t.pop ? (f.dayNight * 100).toFixed(0) : '—'}</b><small>市外から通勤 ${fmtN(f.inCommute)}人</small></div>
+    <div class="stat"><span>地元購買率</span><b class="num">${t.pop ? pct(D.localShare) : '—'}</b><small>ハフモデルで計算</small></div>
+    <div class="stat"><span>平均通勤時間</span><b class="num">${D.avgCommute ? D.avgCommute.toFixed(0) + '分' : '—'}</b><small>混雑度 ${pct(D.avgCong || 0)}</small></div>
+    <div class="stat"><span>水道</span><b class="num">${pct(Math.min(9.99, D.util.water / Math.max(1, D.util.waterDem)))}</b><small>供給 ${fmtN(D.util.water)}人分</small></div>
+    <div class="stat"><span>景気</span><b class="num">${(S.econ.index * 100).toFixed(0)}</b><small>100が平常</small></div></div>`;
+  h += `<h3>推移</h3>${spark('pop', '#3a9d4a', '人口（最近10年）')}${spark('net', '#d6127e', '月の収支（万円）')}`;
+  if (!S.hist.length) h += '<p class="locked">時間が進むとグラフが出ます。</p>';
+  h += `<p class="locked">マスをタップ（クリック）すると、ここに詳しい情報が出ます。</p>`;
+  return h;
+}
+function panelFinance() {
+  const F = D.fin; let h = '';
+  const row = (n, v) => `<tr><td>${n}</td><td class="n">${fmtN(v)}</td></tr>`;
+  if (F) {
+    const r = F.rev, x = F.exp;
+    h += `<h3>先月の収支（万円）</h3><table><tbody>
+      ${row('個人住民税', r.res)}${row('固定資産税', r.prop)}${row('法人課税', r.corp)}${row('水道料金', r.fee)}${r.power ? row('電源立地交付金ほか', r.power) : ''}${r.other ? row('ごみ受託収入', r.other) : ''}${row('地方交付税', r.grant)}
+      <tr class="tot"><td>歳入</td><td class="n">${fmtN(F.R)}</td></tr>
+      ${row('施設の維持管理', x.fac)}${row('道路・橋の維持', x.road)}${row('民生費・人件費', x.welfare)}${row('公債費', x.bond)}${row('広域連携の負担金', x.agr)}${x.interest ? row('一時借入金の利子', x.interest) : ''}
+      <tr class="tot"><td>歳出</td><td class="n">${fmtN(F.X)}</td></tr>
+      <tr class="tot"><td>差し引き</td><td class="n ${F.net >= 0 ? 'up' : 'down'}">${F.net >= 0 ? '+' : ''}${fmtN(F.net)}</td></tr></tbody></table>`;
+    const roadShare = F.X > 0 ? x.road / F.X : 0; if (roadShare > 0.25) h += `<p class="locked">歳出の ${pct(roadShare)} が道路の維持費です。市街地が広がりすぎていませんか（コンパクトシティ）。</p>`;
+  } else h += '<p class="locked">1か月たつと収支が出ます。</p>';
+  h += `<h3>財政指標</h3><div class="stats">
+    <div class="stat"><span>財政力指数</span><b class="num" id="fiIdx">${(D.fiscalIdx || 0).toFixed(2)}</b><small>1以上で交付税なし</small></div>
+    <div class="stat"><span>実質公債費比率</span><b class="num ${D.debtRatio >= 18 ? 'down' : ''}">${(D.debtRatio || 0).toFixed(1)}%</b><small>18%で許可制、25%で起債不可</small></div>
+    <div class="stat"><span>地方交付税（年）</span><b class="num">${fmtMoney(S.grant)}</b><small>毎年1月に算定</small></div>
+    <div class="stat"><span>地方債残高</span><b class="num">${fmtMoney(S.bonds.reduce((a, b) => a + b.principal, 0))}</b><small>${S.bonds.length}本・10年償還</small></div></div>`;
+  h += `<h3>税率</h3>
+    <div class="rate"><label for="rRes">個人住民税（所得割・市町村分）</label><output id="oRes">${S.rates.res.toFixed(1)}%</output><input type="range" id="rRes" min="4" max="9" step="0.5" value="${S.rates.res}"><small>標準 6%。上げると住宅需要と支持率が下がる。</small></div>
+    <div class="rate"><label for="rProp">固定資産税</label><output id="oProp">${S.rates.prop.toFixed(1)}%</output><input type="range" id="rProp" min="1.0" max="2.1" step="0.1" value="${S.rates.prop}"><small>標準 1.4%。すべての用途に効く。</small></div>
+    <div class="rate"><label for="rCorp">法人住民税（法人税割）</label><output id="oCorp">${S.rates.corp.toFixed(1)}%</output><input type="range" id="rCorp" min="4" max="8.4" step="0.2" value="${S.rates.corp}"><small>標準 6%・制限税率 8.4%。上げると商業・業務・工業の需要が下がる。</small></div>`;
+  h += `<h3>地方債</h3><p class="locked">道路や施設の財源として借り入れます（年利 約${(0.8 + Math.max(0, (D.debtRatio || 0) - 10) * 0.05).toFixed(1)}%、10年の元利均等償還）。</p>
+    <div class="row"><button id="bond5">5億円 起債</button><button id="bond20">20億円 起債</button><button id="repay">繰上償還</button></div>`;
+  return h;
+}
+function updateFinNumbers() { const o = { oRes: S.rates.res, oProp: S.rates.prop, oCorp: S.rates.corp }; for (const k in o) { const e = document.getElementById(k); if (e) e.textContent = o[k].toFixed(1) + '%'; } }
+function panelNeighbors() {
+  let h = `<p class="locked">隣町とは道路でつながると、通勤・買い物・物流が行き来します。関係がよいほど協定を結びやすくなります。</p>`;
+  for (const nb of S.neighbors) {
+    const rail = D.railLinks.has(nb.id);
+    h += `<div class="nb"><header><b>${esc(nb.name)}</b><span class="tag ${nb.conn ? 'ok' : ''}">${nb.conn ? '道路で接続' : '未接続'}${rail ? '・鉄道' : ''}</span></header>
+      <p>${esc(nb.kind)}・人口 ${fmtN(nb.pop)}人・雇用 ${fmtN(nb.jobs)}人・中心まで ${nb.dist}km</p><p>${esc(nb.desc)}</p>
+      <div class="relbar" aria-label="関係 ${Math.round(nb.rel)}"><i style="width:${nb.rel}%;background:${nb.rel < 30 ? 'var(--bad)' : nb.rel < 55 ? '#c9a227' : 'var(--good)'}"></i></div>
+      <p>関係 ${Math.round(nb.rel)} ／ 100</p>
+      ${AGREEMENTS.filter(a => a.partner === nb.id).map(a => { const on = !!S.agree[a.id]; return `<div class="agr"><b>${esc(a.name)}</b>${on ? ' <span class="tag ok">締結中</span>' : ''}<p>${esc(a.effect)}（関係${a.minRel}以上${a.minPop ? `・人口${fmtN(a.minPop)}人以上` : ''}）</p><button data-agree="${a.id}">${on ? '協定を解消する' : '協定を申し入れる'}</button></div>`; }).join('')}
+      ${nb.stub ? `<button data-goto="${nb.id}" class="ghost">地図で接続点を見る</button>` : ''}</div>`;
+  }
+  return h;
+}
+function panelMissions() {
+  const done = MISSIONS.filter(m => S.missions[m.id]).length;
+  return `<h3>目標 ${done} ／ ${MISSIONS.length}</h3><ul class="ms">${MISSIONS.map(m => { const d = S.missions[m.id]; return `<li class="${d ? 'done' : ''}"><span class="ck">${d ? '✓' : ''}</span><span>${esc(m.t)}</span><small>${d ? `${yearOf(d - 1)}年` : m.r ? '補助 ' + fmtMoney(m.r) : ''}</small></li>`; }).join('')}</ul>
+  <h3>遊び方のヒント</h3><ol class="help"><li>標高・浸水リスク表示で、平らで水につかりにくい場所を探して役場を建てる。</li><li>役場から地図の端の隣町まで道路をつなぐ。東郷市は大きな通勤先。</li><li>道路沿い（3マス以内）に住宅地を指定。水が足りなければ井戸を。</li><li>人が増えたら商業・工業・学校。需要メーターを見ながら。</li><li>財政タブと近隣タブで、税・借金・広域連携を調整。</li></ol>`;
+}
+function panelTips() {
+  const ids = Object.keys(TIPS), got = ids.filter(k => S.tips[k] !== undefined);
+  const cats = [...new Set(ids.map(k => TIPS[k].cat))];
+  let h = `<h3>Tips ${got.length} ／ ${ids.length}</h3><p class="locked">プレイ中の出来事に応じて解放されます。ゲームの計算もこの考え方で動いています。</p>`;
+  for (const c of cats) { const ks = got.filter(k => TIPS[k].cat === c); if (!ks.length) continue; h += `<h3>${esc(c)}</h3>` + ks.map(k => `<details class="tip"><summary><span class="cat">${esc(c)}</span>${esc(TIPS[k].t)}</summary><p>${esc(TIPS[k].b)}</p></details>`).join(''); }
+  const left = ids.length - got.length; if (left) h += `<p class="locked">まだ ${left} 件が未解放です。</p>`;
+  return h;
+}
+function bindPanel(el) {
+  const rs = [['rRes', 'res'], ['rProp', 'prop'], ['rCorp', 'corp']];
+  for (const [id, k] of rs) { const e = el.querySelector('#' + id); if (!e) continue; e.oninput = () => { S.rates[k] = +e.value; updateFinNumbers(); if (k === 'res') HOOK.tip(S.rates.res > 6 ? 'tiebout' : 'restax'); if (k === 'prop') HOOK.tip('proptax'); if (k === 'corp') HOOK.tip('tax_corp'); }; }
+  const b = (id, fn) => { const e = el.querySelector(id); if (e) e.onclick = fn; };
+  b('#bond5', () => { const r = issueBond(50000); if (r) setStatus(`<span class="warn">${esc(r)}</span>`); renderTop(); renderPanel(true); });
+  b('#bond20', () => { const r = issueBond(200000); if (r) setStatus(`<span class="warn">${esc(r)}</span>`); renderTop(); renderPanel(true); });
+  b('#repay', () => { const r = repayBond(); if (r) setStatus(`<span class="warn">${esc(r)}</span>`); renderTop(); renderPanel(true); });
+  el.querySelectorAll('[data-agree]').forEach(x => x.onclick = () => { const r = toggleAgreement(x.dataset.agree); if (r) setStatus(`<span class="warn">${esc(r)}</span>`); recomputeTotals(); renderPanel(true); });
+  el.querySelectorAll('[data-goto]').forEach(x => x.onclick = () => { const nb = S.neighbors.find(n => n.id === x.dataset.goto); centerOn(nb.ex, nb.ey, Math.max(R.cam.z, 1.2)); closeSide(); });
+}
+function openSide() { $('#side').classList.add('open'); }
+function closeSide() { $('#side').classList.remove('open'); }
+
+/* ---------- 新しいゲーム・メニュー ---------- */
+function drawPreview(cv, seed) {
+  const t = genTerrain(seed), g = cv.getContext('2d'), img = g.createImageData(W, H), saveT = T; T = t;
+  for (let i = 0; i < N; i++) { let c; if (t.water[i] === 2) c = hex2rgb(P().sea); else if (t.water[i] === 1) c = hex2rgb(P().river); else { c = landColor(t.elev[i]); if (t.forest[i]) c = lerpC(c, hex2rgb(P().tree), 0.35); if (t.flood[i] > 0.4) c = lerpC(c, [80, 150, 210], 0.25); }
+    img.data.set([...c, 255], i * 4); }
+  T = saveT; const s = document.createElement('canvas'); s.width = W; s.height = H; s.getContext('2d').putImageData(img, 0, 0);
+  cv.width = W * 4; cv.height = H * 4; g.imageSmoothingEnabled = false; g.drawImage(s, 0, 0, cv.width, cv.height);
+}
+function newGameDialog() {
+  const seed0 = (Math.random() * 1e6) | 0;
+  modal(`<h2>新しい街をつくる</h2><p>北に山地、南に海。1本の川が平野を流れる、まだ何もない土地です。青みがかった所は浸水しやすい低地、緑の点は森林。</p>
+    <canvas id="preview"></canvas>
+    <div class="row" style="margin-top:8px"><button id="reroll">別の地形にする</button><span class="locked" id="seedLbl" style="align-self:center">地形番号 ${seed0}</span></div>
+    <div class="field"><label for="nm">まちの名前</label><input id="nm" value="あさひ町" maxlength="16"></div>
+    <div class="field"><label>はじめの資金</label><div class="seg">
+      <label><input type="radio" name="df" value="1000000">潤沢　100億円</label><label><input type="radio" name="df" value="600000" checked>標準　60億円</label><label><input type="radio" name="df" value="300000">きびしい　30億円</label></div></div>
+    <div class="choices"><button class="primary" id="go">この土地ではじめる</button>${S ? '<button data-close>キャンセル</button>' : ''}</div>`, el => {
+    let seed = seed0; const pv = el.querySelector('#preview'); drawPreview(pv, seed);
+    el.querySelector('#reroll').onclick = () => { seed = (Math.random() * 1e6) | 0; drawPreview(pv, seed); el.querySelector('#seedLbl').textContent = '地形番号 ' + seed; };
+    el.querySelector('#go').onclick = () => { const nm = el.querySelector('#nm').value.trim() || 'あさひ町'; const df = +el.querySelector('input[name=df]:checked').value; closeModal(); startNew(seed, nm, df); };
+  });
+}
+function startNew(seed, name, funds) {
+  newState(seed, name, funds); afterLoad(); const r = T.riverPath[Math.floor(T.riverPath.length * 0.55)]; centerOn(r % W, (r / W) | 0, fitZoom() * 1.6);
+  setSpeed(1); HOOK.tip('start'); U.inspect = -1; R.sel = -1;
+  toast('ようこそ', 'まずは「役場」を建て、地図の端の隣町まで道路をつなぎましょう。');
+}
+function fitZoom() { return Math.min(R.vw / (W * TS), R.vh / (H * TS)); }
+function afterLoad() { buildTerrain(); R.dirty = true; U.prevPop = D.tot.pop; renderTop(); renderPanel(true); }
+function save(silent) { try { localStorage.setItem(U.saveKey, JSON.stringify(serialize())); if (!silent) toast('保存しました', 'このブラウザに保存されます。'); } catch (e) { if (!silent) toast('保存できませんでした', 'このブラウザでは保存が使えないようです。'); } }
+function loadSaved() { try { const s = localStorage.getItem(U.saveKey); if (!s) return false; deserialize(JSON.parse(s)); afterLoad(); centerOnHall(); return true; } catch (e) { return false; } }
+function centerOnHall() { const h = S.facs.find(f => f.t === 'cityhall'); if (h) centerOn(h.x + 1, h.y + 1, Math.max(1, fitZoom() * 1.6)); else centerOn(W / 2, H / 2, fitZoom() * 1.4); }
+function menu() {
+  const prev = U.speed; setSpeed(0);
+  modal(`<h2>メニュー</h2><div class="choices">
+    <button id="mSave" class="primary">保存する</button><button id="mLoad">保存した街を読み込む</button><button id="mNew">新しい街をつくる</button><button id="mHelp">遊び方</button>
+    <button data-close>閉じる</button></div>`, el => {
+    el.querySelector('#mSave').onclick = () => { save(); closeModal(); setSpeed(prev); };
+    el.querySelector('#mLoad').onclick = () => { closeModal(); if (!loadSaved()) toast('保存データがありません', ''); };
+    el.querySelector('#mNew').onclick = () => { closeModal(); newGameDialog(); };
+    el.querySelector('#mHelp').onclick = help;
+  });
+}
+function help() {
+  modal(`<h2>遊び方</h2><ul class="help">
+    <li><b>地図の操作</b>：ドラッグで移動（道具が「調べる」のとき、または右ドラッグ・スペース＋ドラッグ）、ホイールやピンチで拡大縮小。</li>
+    <li><b>道路・鉄道・堤防</b>：始点から終点へドラッグ。L字に引かれます。橋は高価。</li>
+    <li><b>用途地域・撤去</b>：ドラッグで長方形に指定。区画は道路から3マス以内（農地は5マス）でないと建物が建ちません。</li>
+    <li><b>施設</b>：タップで設置。点線の円が効果の範囲です。</li>
+    <li><b>需要</b>：住宅は「市内の雇用＋通勤できる隣町の雇用」、商業は地元購買率（ハフモデル）、業務は人口と地価、工業は外の市場と出口までの距離、農業は肥沃度と市場までの距離で決まります。</li>
+    <li><b>災害</b>：6〜10月は大雨・台風。浸水リスクの高い低地は被害を受けます。消防の範囲外では火災も。</li>
+    <li><b>終わり方</b>：支持率20%未満が1年続くとリコール。資金不足が30億円を超えると財政再生団体に。</li>
+    <li>金額や係数は現実の制度を参考に単純化したものです。</li></ul><div class="choices"><button class="primary" data-close>閉じる</button></div>`);
+}
+
+/* ---------- ループ ---------- */
+function resize() { const r = $('#mapwrap').getBoundingClientRect(); R.dpr = Math.min(2, devicePixelRatio || 1); R.vw = r.width; R.vh = r.height; R.cv.width = Math.round(r.width * R.dpr); R.cv.height = Math.round(r.height * R.dpr); clampCam(); R.dirty = true; }
+function frame(now) {
+  if (S && U.speed && !U.modalOpen && now - U.last > SPEEDS[U.speed]) {
+    U.last = now; tick(); R.dirty = true; renderTop();
+    if (S.month % 12 === 0) save(true);
+  }
+  if (S) { runEvents(); flushTips(now); if (R.dirty) draw(); if (U.ver !== D.ver && now - (U.lastPanel || 0) > 500) { U.ver = D.ver; U.lastPanel = now; renderPanel(); } }
+  requestAnimationFrame(frame);
+}
+function boot(data) {
+  R.cv = $('#map'); R.ctx = R.cv.getContext('2d');
+  const th = () => { const a = document.documentElement.dataset.theme; R.dark = a ? a === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+  th(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { th(); if (S) buildTerrain(); });
+  new MutationObserver(() => { const d0 = R.dark; th(); if (S && d0 !== R.dark) { buildTerrain(); buildTools(); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  buildTools(); bindInput();
+  const ro = new ResizeObserver(resize); ro.observe($('#mapwrap')); resize();
+  $('#ovSel').innerHTML = Object.entries(OVS).map(([k, o]) => `<option value="${k}">${o.n}</option>`).join('');
+  $('#ovSel').onchange = e => { R.ov = e.target.value; R.dirty = true; const o = OVS[R.ov];
+    $('#legend').innerHTML = o.ramp ? `<span>${o.lo()}</span><i style="background:linear-gradient(90deg,${o.ramp.map(c => c.length > 7 ? 'transparent' : c).join(',')})"></i><span>${o.hi()}</span>` : '';
+    if (R.ov === 'flood') HOOK.tip('hazard'); if (R.ov === 'lv') HOOK.tip('landprice'); if (R.ov === 'fert') HOOK.tip('thunen'); if (R.ov === 'traffic') HOOK.tip('bpr'); if (R.ov === 'pol') HOOK.tip('wind'); if (R.ov === 'elev' || R.ov === 'slope') HOOK.tip('slope'); };
+  document.querySelectorAll('.speed button').forEach(b => b.onclick = () => setSpeed(+b.dataset.sp));
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { U.tab = b.dataset.tab; renderTabs(); renderPanel(true); $('#panel').scrollTop = 0; });
+  $('#menuBtn').onclick = menu; $('#sideBtn').onclick = () => $('#side').classList.toggle('open');
+  $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && !U.evq.length && !$('#mBody').querySelector('[data-k]') && $('#mBody').querySelector('[data-close]')) closeModal(); });
+  window.claude?.hot?.snapshot?.(() => S ? { save: serialize(), cam: R.cam, tool: U.tool, tab: U.tab, speed: U.speed } : {});
+  if (data && data.save) { try { deserialize(data.save); afterLoad(); Object.assign(R.cam, data.cam || {}); clampCam(); U.tab = data.tab || 'ov'; renderTabs(); setSpeed(data.speed ?? 1); } catch (e) { data = null; } }
+  if (!S && !loadSaved()) newGameDialog(); else if (S && !(data && data.save)) { setSpeed(0); toast('前回の続きから', '一時停止中です。▶ で再開します。'); }
+  requestAnimationFrame(frame);
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
+}

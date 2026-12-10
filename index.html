@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ゼロからの街</title>
+<meta name="claude:search" content="白地図から一つの街を育てる都市計画シミュレーションゲーム。地形図のような地図に道路・鉄道・用途地域・公共施設を自由に配置し、隣接する市町と道路や協定で関係を築きながら人口と財政を伸ばす。地価・商圏（ハフモデル）・工業立地・浸水リスクなど地理学・経済学・商学の考え方がゲームの仕組みとTipsに組み込まれている。シムシティのような街づくりゲーム。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=Overpass:wght@500;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <div class="brand"><b id="cityName">ゼロからの街</b><span id="date" class="num">2027年1月</span></div>
+    <div class="kpis">
+      <div class="kpi"><span>資金</span><b id="kFunds" class="num">—</b><small id="kNet" class="num"></small></div>
+      <div class="kpi"><span>人口</span><b id="kPop" class="num">0</b><small id="kPopD" class="num"></small></div>
+      <div class="kpi"><span>支持率</span><b id="kAp" class="num">60%</b></div>
+    </div>
+    <div class="speed" role="group" aria-label="速度">
+      <button data-sp="0" title="一時停止（スペース）">停止</button>
+      <button data-sp="1" class="on" title="ふつう">▶</button>
+      <button data-sp="2" title="はやい">▶▶</button>
+      <button data-sp="3" title="とてもはやい">▶▶▶</button>
+    </div>
+    <button id="sideBtn" class="ghost">情報</button>
+    <button id="menuBtn" class="ghost">メニュー</button>
+  </header>
+  <nav id="tools" aria-label="道具"></nav>
+  <main id="mapwrap">
+    <canvas id="map" aria-label="まちの地図"></canvas>
+    <div id="ovBar">
+      <label for="ovSel">地図表示</label>
+      <select id="ovSel"></select>
+      <div id="legend"></div>
+    </div>
+    <div id="status" aria-live="polite"></div>
+    <div id="toasts"></div>
+    <div id="zoomBtns"><button id="zIn" aria-label="拡大">＋</button><button id="zOut" aria-label="縮小">−</button></div>
+  </main>
+  <aside id="side">
+    <div class="tabs" role="tablist">
+      <button data-tab="ov" class="on" role="tab">概要</button>
+      <button data-tab="fin" role="tab">財政</button>
+      <button data-tab="nb" role="tab">近隣</button>
+      <button data-tab="ms" role="tab">目標</button>
+      <button data-tab="tips" role="tab">Tips</button>
+    </div>
+    <div id="panel"></div>
+  </aside>
+</div>
+<div id="modal" hidden><div class="card" role="dialog" aria-modal="true"><div id="mBody"></div></div></div>
+<script src="js/data.js"></script>
+<script src="js/terrain.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/render.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>
