@@ -20,7 +20,7 @@ function newState(seed, name, funds, diff) {
     v: 1, seed, name, month: 0, funds: funds ?? DIFF[diff || 'normal'].funds, diff: diff || 'normal', yearStart: { pop: 0, funds: funds ?? DIFF[diff || 'normal'].funds }, rates: { res: 6, prop: 1.4, corp: 6 },
     road: new Uint8Array(N), rail: new Uint8Array(N), zone: new Uint8Array(N), lvl: new Uint8Array(N), levee: new Uint8Array(N), cleared: new Uint8Array(N),
     facs: [], bonds: [], neighbors: NEIGHBOR_TPL.map(n => ({ ...n })), agree: {}, tips: {}, missions: {}, hist: [], log: [], events: {},
-    econ: { phase: rnd() * 6.28, index: 1 }, born: new Uint16Array(N), towns: [], names: {}, approval: 60, grant: 0, streak: 0, lowAp: 0, promise: null, boost: {}, fid: 1,
+    econ: { phase: rnd() * 6.28, index: 1 }, born: new Uint16Array(N), towns: [], names: {}, bus: [], chron: [], approval: 60, grant: 0, streak: 0, lowAp: 0, promise: null, boost: {}, fid: 1,
   };
   placeStubs();
   initDerived();
@@ -109,7 +109,7 @@ function rebuildNetwork() {
   D.mainComp = -1;
   const ch = S.facs.find(f => f.t === 'cityhall'); if (ch) D.mainComp = compNear(ch);
   for (const f of S.facs) f.conn = D.mainComp >= 0 && (f.t === 'station' ? true : compNear(f) === D.mainComp);
-  for (const nb of S.neighbors) { const was = nb.conn; nb.conn = !!nb.stub && D.mainComp >= 0 && comp[nb.stub[0]] === D.mainComp; if (nb.conn && !was) nb.justConn = true; }
+  for (const nb of S.neighbors) { const was = nb.conn; nb.conn = !!nb.stub && D.mainComp >= 0 && comp[nb.stub[0]] === D.mainComp; if (nb.conn && !was) { nb.justConn = true; if (!nb.everConn) { nb.everConn = 1; chron(`${nb.name}への道路が開通`); } } }
   // アクセス（道路から3マス以内）
   D.accDist.fill(99); D.accRoad.fill(-1); const qq = []; let h = 0;
   for (let i = 0; i < N; i++) if (S.road[i] && comp[i] === D.mainComp && D.mainComp >= 0) { D.accDist[i] = 0; D.accRoad[i] = i; qq.push(i); }
@@ -136,7 +136,11 @@ function rebuildNetwork() {
   D.dirtyNet = false; D.dirtyCov = true;
 }
 function rebuildCoverage() {
-  for (const s of ['school', 'hospital', 'police', 'fire', 'park', 'station']) D.cov[s] = new Float32Array(N);
+  for (const s of ['school', 'hospital', 'police', 'fire', 'park', 'station', 'bus']) D.cov[s] = new Float32Array(N);
+  if (!S.bus) S.bus = [];
+  const before = S.bus.length; S.bus = S.bus.filter(r => r.path.every(i => S.road[i])); if (S.bus.length < before) HOOK.toast('バス路線が廃止されました', '道路が撤去されて、路線が途切れました。');
+  for (const r of S.bus) for (const st of r.stops) { const cx = st % W, cy = (st / W) | 0;
+    for (let y = Math.max(0, cy - 4); y <= Math.min(H - 1, cy + 4); y++) for (let x = Math.max(0, cx - 4); x <= Math.min(W - 1, cx + 4); x++) { const dd = Math.hypot(x - cx, y - cy); if (dd > 4) continue; const v = 1 - dd / 4 * 0.6, i = y * W + x; if (v > D.cov.bus[i]) D.cov.bus[i] = v; } }
   for (const f of S.facs) {
     const d = FDEF[f.t]; if (!d.serv || !f.conn || (f.t === 'station' && !f.active)) continue;
     const cx = f.x + d.w / 2 - 0.5, cy = f.y + d.h / 2 - 0.5, r = d.r, arr = D.cov[d.serv];
@@ -201,7 +205,7 @@ function computeFields() {
     if (D.accDist[i] <= 3) s += 0.14;
     s += Math.min(0.5, Math.log1p(D.central[i] / 5) * 0.14);
     s += Math.min(0.3, Math.log1p(D.popNear[i] / 4) * 0.14);
-    s += cv.station[i] * 0.25 + cv.park[i] * 0.12 + cv.school[i] * 0.08 + cv.hospital[i] * 0.05 + cv.police[i] * 0.06 + cv.fire[i] * 0.03;
+    s += cv.station[i] * 0.25 + cv.bus[i] * 0.07 + cv.park[i] * 0.12 + cv.school[i] * 0.08 + cv.hospital[i] * 0.05 + cv.police[i] * 0.06 + cv.fire[i] * 0.03;
     if (T.dSea[i] <= 4) s += 0.06;
     s -= floodEff(i) * 0.3 + D.pol[i] * 0.6 + Math.min(0.2, T.slopeP[i] / 100) + wasteP;
     s = clamp(s, 0, 1.5); D.lv[i] = s;
@@ -228,7 +232,7 @@ function computeTraffic() {
   let tw = 0, tt = 0; const outKm = Math.min(...S.neighbors.filter(n => n.conn).map(n => n.dist), 20);
   for (let i = 0; i < N; i++) {
     const p = tilePop(i); if (!p) continue; const r = D.accRoad[i]; if (r < 0) continue;
-    const share = 0.75 - D.cov.station[i] * 0.45; const w = p * 0.5;
+    const share = 0.75 - D.cov.station[i] * 0.45 - D.cov.bus[i] * 0.12; const w = p * 0.5;
     const walk = (P, amt) => { let j = r, g = 0; while (j >= 0 && g++ < 2000) { next[j] += amt; j = P.par[j]; } };
     if (J && fL > 0 && J.dist[r] < 1e8) { walk(J, w * fL * share); tw += w * fL; tt += w * fL * (10 + J.dist[r] * 0.18); }
     if (O && fO > 0 && O.dist[r] < 1e8) { walk(O, w * fO * share); const rail = D.cov.station[i] > 0 && D.railLinks.size ? 0.7 : 1; tw += w * fO; tt += w * fO * (10 + O.dist[r] * 0.18 + outKm * 2.0 * rail); }
@@ -330,14 +334,18 @@ function monthlyFinance() {
     power: S.facs.reduce((a, x) => a + (FDEF[x.t].power && x.conn ? FDEF[x.t].power : 0), 0),
     grant: S.grant / 12,
     other: S.events.garbageDeal ? 330 : 0,
+    fare: 0,
   };
+  let busCost = 0; for (const r of S.bus || []) { let c = 0; const seen = new Set();
+    for (const st of r.stops) { const cx = st % W, cy = (st / W) | 0; for (let y = cy - 4; y <= cy + 4; y++) for (let x = cx - 4; x <= cx + 4; x++) { if (x < 0 || y < 0 || x >= W || y >= H) continue; const i = y * W + x; if (seen.has(i) || Math.hypot(x - cx, y - cy) > 4) continue; seen.add(i); const z = S.zone[i], l = S.lvl[i]; if (z && l) c += ZDEF[z].pop[l] + ZDEF[z].jobs[l] * 0.5; } }
+    r.riders = Math.round(c * 0.08 * (r.stops.length >= 3 ? 1 : 0.6)); r.fare = r.riders * 0.55; r.cost = 120 + r.path.length * 5; rev.fare += r.fare; busCost += r.cost; }
   let fac = 0; for (const x of S.facs) fac += FDEF[x.t].up;
   let bond = 0; for (const b of S.bonds) bond += bondPayment(b);
   let agr = 0; for (const a of AGREEMENTS) if (S.agree[a.id]) agr += a.fee + a.feePerPop * t.pop + (a.id === 'water' ? Math.max(0, Math.min(20000, u.waterDem - (u.water - 20000))) * 0.008 : 0);
   if (S.events.forestFund) agr += 250;
   const exp = {
     fac, road: t.roads * 1.5 + t.aves * 3 + t.bridges * 8 + t.rails * 0.5,
-    welfare: t.pop * 0.22, bond, agr,
+    welfare: t.pop * 0.22, bond, agr, bus: busCost,
     interest: S.funds < 0 ? -S.funds * 0.002 : 0,
   };
   const R = Object.values(rev).reduce((a, b) => a + b, 0), X = Object.values(exp).reduce((a, b) => a + b, 0);
@@ -460,6 +468,7 @@ function tick() {
   disasters(); neighborEvents();
   S.month++;
   if (S.month % 12 === 0) { annualGrant(); const ys = S.yearStart || { pop: 0, funds: S.funds };
+    for (const m of [1000, 3000, 5000, 10000, 20000, 30000, 50000, 100000]) if (ys.pop < m && D.tot.pop >= m) chron(`人口が${m.toLocaleString()}人を突破`);
     HOOK.year && HOOK.year(yearOf(S.month - 1), D.tot.pop - ys.pop, S.funds - ys.funds); S.yearStart = { pop: D.tot.pop, funds: S.funds }; }
   if (S.month === 1) annualGrant();
   checkMissions(); tipTriggers();
@@ -603,12 +612,33 @@ function placeFac(type, x, y) {
   const c = checkFac(type, x, y); if (!c.ok) return c.why; if (c.cost > S.funds) return '資金が足りません。';
   S.funds -= c.cost; const d = FDEF[type];
   for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) { const i = yy * W + xx; S.zone[i] = 0; S.lvl[i] = 0; S.cleared[i] = 1; }
-  S.facs.push({ t: type, x, y, id: S.fid++ }); ensureTown(y * W + x); rebuildFacAt(); D.dirtyNet = true; D.dirtyCov = true; D.ver++;
+  S.facs.push({ t: type, x, y, id: S.fid++ }); ensureTown(y * W + x);
+  if (['cityhall', 'station', 'hospital', 'port', 'bigpark', 'michinoeki', 'thermal'].includes(type) || (type === 'school' && !S.facs.some(f => f.t === 'school' && f !== S.facs[S.facs.length - 1]))) chron(`${facName(S.facs[S.facs.length - 1])}が開設`); rebuildFacAt(); D.dirtyNet = true; D.dirtyCov = true; D.ver++;
   const tipMap = { cityhall: 'start', park: 'parks', bigpark: 'parks', station: 'tod', thermal: 'dengen', solar: 'dengen', port: 'coast', michinoeki: 'michinoeki', sewage: 'watersheds', waterworks: 'watersheds', fire: 'fire' };
   if (tipMap[type]) HOOK.tip(tipMap[type]);
   if (T.flood[y * W + x] > 0.4) HOOK.tip('floodplain');
   return null;
 }
+function planBus(x0, y0, x1, y1) {
+  const near = (x, y) => { let b = -1, bd = 9; for (let yy = y - 2; yy <= y + 2; yy++) for (let xx = x - 2; xx <= x + 2; xx++) { if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; const i = yy * W + xx; if (!S.road[i]) continue; const d = Math.abs(xx - x) + Math.abs(yy - y); if (d < bd) { bd = d; b = i; } } return b; };
+  const a = near(x0, y0), b = near(x1, y1), fail = why => ({ cells: [], ok: false, cost: 5000, why });
+  if (a < 0 || b < 0) return fail('始点と終点は道路の上（2マス以内）にしてください。');
+  if (a === b) return fail('始点と終点が同じです。');
+  const prev = new Int32Array(N).fill(-2); prev[a] = -1; const q = [a]; let h = 0;
+  while (h < q.length) { const i = q[h++]; if (i === b) break; const x = i % W, y = (i / W) | 0;
+    for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (!S.road[j] || prev[j] !== -2) continue; prev[j] = i; q.push(j); } }
+  if (prev[b] === -2) return fail('始点と終点が道路でつながっていません。');
+  const path = []; for (let i = b; i !== -1; i = prev[i]) path.push(i); path.reverse();
+  if (path.length < 6) return fail('路線が短すぎます（6マス以上）。');
+  const stops = []; for (let k = 0; k < path.length; k += 5) stops.push(path[k]); if (stops[stops.length - 1] !== path[path.length - 1]) { if (path.length - 1 - path.indexOf(stops[stops.length - 1]) < 3) stops.pop(); stops.push(path[path.length - 1]); }
+  return { cells: path.map(i => [i % W, (i / W) | 0, true]), path, stops, ok: true, cost: 5000, bus: true };
+}
+function applyBus(plan) {
+  if (!plan.ok) return plan.why; if (plan.cost > S.funds) return '資金が足りません。';
+  S.funds -= plan.cost; const no = (S.bus.reduce((m, r) => Math.max(m, r.no), 0) || 0) + 1;
+  S.bus.push({ no, path: plan.path, stops: plan.stops, riders: 0 }); D.dirtyCov = true; D.ver++; HOOK.tip('bus'); chron(`バス${no}系統が開業`); return null;
+}
+function chron(t) { if (!S.chron) S.chron = []; S.chron.push({ m: S.month, t }); if (S.chron.length > 80) S.chron.shift(); }
 function toggleAgreement(id) {
   const a = AGREEMENTS.find(x => x.id === id), nb = S.neighbors.find(n => n.id === a.partner);
   if (S.agree[id]) { S.agree[id] = 0; nb.rel -= 8; D.dirtyCov = true; return null; }
@@ -625,7 +655,7 @@ const ARR = ['road', 'rail', 'zone', 'lvl', 'levee', 'cleared'];
 function serialize() { const o = { ...S }; for (const k of ARR) o[k] = rle(S[k]); o.born = rle(S.born); o.facs = S.facs.map(f => ({ t: f.t, x: f.x, y: f.y, id: f.id })); return o; }
 function deserialize(o) {
   T = genTerrain(o.seed); S = { ...o }; for (const k of ARR) S[k] = unrle(o[k], N);
-  S.neighbors = o.neighbors.map(n => ({ ...n })); S.names = o.names || {}; S.towns = o.towns || [];
+  S.neighbors = o.neighbors.map(n => ({ ...n })); S.names = o.names || {}; S.towns = o.towns || []; S.bus = o.bus || []; S.chron = o.chron || [];
   S.born = o.born ? unrle(o.born, N, Uint16Array) : new Uint16Array(N);
   if (!o.born) for (let i = 0; i < N; i++) if (S.lvl[i]) S.born[i] = 1;
   initDerived();

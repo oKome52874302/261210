@@ -42,8 +42,17 @@ function buildTerrain() {
   }
   const s = document.createElement('canvas'); s.width = W; s.height = H; s.getContext('2d').putImageData(img, 0, 0);
   g.imageSmoothingEnabled = true; g.drawImage(s, 0, 0, W * TS, H * TS);
-  // 水面ははっきり
-  for (let i = 0; i < N; i++) if (T.water[i]) { const x = i % W, y = (i / W) | 0; g.fillStyle = `rgb(${(T.water[i] === 2 ? lerpC(hex2rgb(p.sea), hex2rgb(p.seaDeep), clamp(-T.elev[i] / 30, 0, 1)) : hex2rgb(p.river)).join(',')})`; g.fillRect(x * TS, y * TS, TS, TS); }
+  // 水面：マス目のカクカクを消すため、水のマスを拡大・ぼかしてからしきい値で切り抜く
+  { const mk = document.createElement('canvas'); mk.width = W; mk.height = H; const mg = mk.getContext('2d'), mi = mg.createImageData(W, H);
+    for (let i = 0; i < N; i++) { mi.data[i * 4] = T.water[i] ? 255 : 0; mi.data[i * 4 + 1] = T.water[i] === 2 ? 255 : 0; mi.data[i * 4 + 2] = T.water[i] === 2 ? clamp(Math.round(-T.elev[i] * 8), 0, 255) : 0; mi.data[i * 4 + 3] = 255; }
+    mg.putImageData(mi, 0, 0);
+    const bw = W * TS, bh = H * TS, bc = document.createElement('canvas'); bc.width = bw; bc.height = bh; const bgc = bc.getContext('2d');
+    bgc.imageSmoothingEnabled = true; bgc.filter = 'blur(3px)'; bgc.drawImage(mk, 0, 0, bw, bh);
+    const m = bgc.getImageData(0, 0, bw, bh).data, out = g.getImageData(0, 0, bw, bh), o = out.data;
+    const sea = hex2rgb(p.sea), deep = hex2rgb(p.seaDeep), riv = hex2rgb(p.river), edge = hex2rgb(p.riverEdge);
+    for (let k = 0, n = bw * bh; k < n; k++) { const v = m[k * 4]; if (v < 128) continue; const q = k * 4;
+      const col = v < 146 ? edge : m[q + 1] > 110 ? lerpC(sea, deep, m[q + 2] / 255) : riv; o[q] = col[0]; o[q + 1] = col[1]; o[q + 2] = col[2]; }
+    g.putImageData(out, 0, 0); }
   // 等高線（10m、50mごとに太線）
   const lvl = v => v < 0 ? -1 : Math.floor(v / 10);
   if (!at) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -52,11 +61,6 @@ function buildTerrain() {
       if (a === b) continue; const m = Math.max(a, b); g.strokeStyle = m % 5 === 0 ? p.contour5 : p.contour; g.lineWidth = m % 5 === 0 ? 1.4 : 0.8; g.beginPath();
       if (dx) { g.moveTo((x + 1) * TS, y * TS); g.lineTo((x + 1) * TS, (y + 1) * TS); } else { g.moveTo(x * TS, (y + 1) * TS); g.lineTo((x + 1) * TS, (y + 1) * TS); } g.stroke(); }
   }
-  // 水際線
-  g.strokeStyle = p.riverEdge; g.lineWidth = 1.2;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!T.water[i]) continue;
-    for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; if (T.water[ny * W + nx]) continue;
-      g.beginPath(); const X = x * TS, Y = y * TS; if (dx === 1) { g.moveTo(X + TS, Y); g.lineTo(X + TS, Y + TS); } if (dx === -1) { g.moveTo(X, Y); g.lineTo(X, Y + TS); } if (dy === 1) { g.moveTo(X, Y + TS); g.lineTo(X + TS, Y + TS); } if (dy === -1) { g.moveTo(X, Y); g.lineTo(X + TS, Y); } g.stroke(); } }
   // 波・流れのしるし
   g.strokeStyle = R.dark ? 'rgba(150,200,220,.25)' : 'rgba(255,255,255,.55)'; g.lineWidth = 1;
   if (!at) for (let i = 0; i < N; i++) if (T.water[i] === 2 && hash2(i, 3, 1) < 0.06) { const x = (i % W) * TS, y = ((i / W) | 0) * TS + 8; g.beginPath(); g.moveTo(x + 2, y); g.quadraticCurveTo(x + 5, y - 3, x + 8, y); g.quadraticCurveTo(x + 11, y + 3, x + 14, y); g.stroke(); }
@@ -175,20 +179,24 @@ function draw() {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * W + x; if (S.zone[i] && (!S.lvl[i] || S.zone[i] === 6)) (at ? drawLotAtlas : drawBuilding)(g, i, x, y); }
   if (at) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * W + x; if (S.zone[i] && S.lvl[i] && S.zone[i] !== 6) drawLotAtlas(g, i, x, y); }
   // 道路
-  const roadPass = (casing) => {
+  { // 道路：中心線をつないで描く（角が丸くなる）
+    const bw = at ? [6, 8, 10] : [7, 7, 10], cl = i => S.road[i] === 2 ? 2 : at && D.major && D.major[i] ? 1 : 0;
+    const seg = [[], [], []], bri = [[], [], []];
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const i = y * W + x, r = S.road[i]; if (!r) continue;
-      const cls = r === 2 ? 2 : at && D.major && D.major[i] ? 1 : 0, bw = at ? [6, 8, 10] : [7, 7, 10], cw = (k, ii) => bw[k] + (casing ? (T.water[ii] ? 4 : 2) : 0);
-      const w = cw(cls, i), cx = x * TS + TS / 2, cy = y * TS + TS / 2;
-      g.fillStyle = at ? (casing ? (T.water[i] ? a.bridge : [a.streetCase, a.majorCase, a.aveCase][cls]) : [a.street, a.major, a.ave][cls])
-        : casing ? (T.water[i] ? p.bridge : r === 2 ? p.aveCase : p.roadCase) : (r === 2 ? p.ave : p.road);
-      g.fillRect(cx - w / 2, cy - w / 2, w, w);
-      for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) { if (casing || true) { if (dx) g.fillRect(dx > 0 ? cx : cx - TS / 2, cy - w / 2, TS / 2, w); else g.fillRect(cx - w / 2, dy > 0 ? cy : cy - TS / 2, w, TS / 2); } continue; }
-        const j = ny * W + nx; if (!S.road[j]) continue; const cj = S.road[j] === 2 ? 2 : at && D.major && D.major[j] ? 1 : 0, ww = Math.min(w, cw(Math.min(cls, cj), i));
-        if (dx) g.fillRect(dx > 0 ? cx : cx - TS / 2, cy - ww / 2, TS / 2 + 0.5, ww); else g.fillRect(cx - ww / 2, dy > 0 ? cy : cy - TS / 2, ww, TS / 2 + 0.5); }
+      const i = y * W + x; if (!S.road[i]) continue; const c = cl(i), cx = x * TS + TS / 2, cy = y * TS + TS / 2;
+      (T.water[i] ? bri : seg)[c].push(cx, cy, cx + 0.01, cy);
+      for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) { const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) { seg[c].push(cx, cy, cx + dx * TS / 2, cy + dy * TS / 2); continue; }
+        if (dx < 0 || dy < 0) continue; const j = ny * W + nx; if (!S.road[j]) continue; const cc = Math.min(c, cl(j));
+        ((T.water[i] || T.water[j]) ? bri : seg)[cc].push(cx, cy, cx + dx * TS, cy + dy * TS); }
     }
-  };
-  roadPass(true); roadPass(false);
+    const stroke = (arr, w, col) => { if (!arr.length) return; g.strokeStyle = col; g.lineWidth = w; g.beginPath(); for (let k = 0; k < arr.length; k += 4) { g.moveTo(arr[k], arr[k + 1]); g.lineTo(arr[k + 2], arr[k + 3]); } g.stroke(); };
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    const cas = at ? [a.streetCase, a.majorCase, a.aveCase] : [p.roadCase, p.roadCase, p.aveCase], fil = at ? [a.street, a.major, a.ave] : [p.road, p.road, p.ave], bc = at ? a.bridge : p.bridge;
+    for (let c = 0; c < 3; c++) { stroke(bri[c], bw[c] + 4, bc); stroke(seg[c], bw[c] + 2, cas[c]); }
+    for (let c = 0; c < 3; c++) { stroke(seg[c], bw[c], fil[c]); stroke(bri[c], bw[c], fil[c]); }
+    g.lineCap = 'butt';
+  }
   // 鉄道（JR記号風：黒白の破線）
   for (const pass of [0, 1]) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * W + x; if (!S.rail[i]) continue; const cx = x * TS + TS / 2, cy = y * TS + TS / 2;
@@ -206,6 +214,11 @@ function draw() {
     const fk = D.facAt[i]; if (fk >= 0 && !fdone.has(fk)) { const f = S.facs[fk]; if (f.y + FDEF[f.t].h - 1 === y && f.x + FDEF[f.t].w - 1 === x) { fdone.add(fk); (at ? drawFacilityAtlas : drawFacility)(g, f); } }
   }
   for (let k = 0; k < S.facs.length; k++) if (!fdone.has(k)) { const f = S.facs[k]; const d = FDEF[f.t]; if (f.x + d.w - 1 >= x0 && f.x <= x1 && f.y + d.h - 1 >= y0 && f.y <= y1) (at ? drawFacilityAtlas : drawFacility)(g, f); }
+  if (S.bus && S.bus.length) { g.lineCap = 'round'; g.lineJoin = 'round';
+    S.bus.forEach((r, k) => { const off = (k % 3 - 1) * 2.2, col = BUSC[(r.no - 1) % BUSC.length]; g.strokeStyle = col; g.lineWidth = 2.6; g.globalAlpha = 0.9; g.beginPath();
+      r.path.forEach((i, n) => { const x = (i % W) * TS + TS / 2 + off, y = ((i / W) | 0) * TS + TS / 2 + off; n ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); g.globalAlpha = 1;
+      if (cam.z >= 0.7) for (const st of r.stops) { const x = (st % W) * TS + TS / 2 + off, y = ((st / W) | 0) * TS + TS / 2 + off; g.fillStyle = '#fff'; g.strokeStyle = col; g.lineWidth = 1.8; g.beginPath(); g.arc(x, y, 3.4, 0, 7); g.fill(); g.stroke(); } });
+    g.lineCap = 'butt'; }
   if (at && D.signals && cam.z >= 0.8) { g.fillStyle = R.dark ? '#e8eef0' : '#26292b';
     for (const i of D.signals) { const x = i % W, y = (i / W) | 0; if (x < x0 || x > x1 || y < y0 || y > y1) continue; g.beginPath(); g.roundRect(x * TS + TS - 3, y * TS - 1, 8, 3.2, 1.6); g.fill(); } }
   // オーバーレイ
@@ -274,6 +287,7 @@ function zoomAt(sx, sy, f) { const c = R.cam, wx = c.x + sx / c.z, wy = c.y + sy
 function centerOn(tx, ty, z) { const c = R.cam; if (z) c.z = z; c.x = tx * TS - R.vw / c.z / 2; c.y = ty * TS - R.vh / c.z / 2; clampCam(); R.dirty = true; }
 
 /* ---------- 道路地図スタイル（空想地図風） ---------- */
+const BUSC = ['#e4007f', '#0a8f3c', '#1e6fd9', '#ef8200', '#7b3fb5', '#009a9a'];
 const LOTA = { 1: ['#ebe9e0', '', '#2c3134', ''], 2: ['#d3e4f1', '#93b5d1', '#26394a', '#4f7896'], 3: ['#f8c8a4', '#e0905f', '#5a3a29', '#a8673f'], 4: ['#ddd4ee', '#a895c8', '#3b3450', '#7a6aa0'], 5: ['#e1dfd8', '#aca89d', '#33332f', '#6e6b63'] };
 function drawLotAtlas(g, i, x, y) {
   const z = S.zone[i], l = S.lvl[i], X = x * TS, Y = y * TS, dk = R.dark;
@@ -338,6 +352,7 @@ function drawLabels(g) {
     else if (t === 'road') { if (z < 0.8) continue; col = a.road; }
     else if (t === 'cross') { if (z < 1.3) continue; kind = 'x'; }
     else if (t === 'poi') { if (z < 1.3) continue; kind = 'poi'; }
+    else if (t === 'stop') { if (z < 1.5) continue; sz = 12; col = L.col; }
     const sx = (L.x * TS + TS / 2 - cam.x) * z, sy = (L.y * TS + TS / 2 - cam.y) * z;
     if (sx < -120 || sy < -60 || sx > R.vw + 120 || sy > R.vh + 60) continue;
     sz *= k; g.font = `700 ${sz}px "BIZ UDPGothic",sans-serif`;

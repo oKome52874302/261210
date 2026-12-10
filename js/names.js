@@ -16,6 +16,7 @@ const NM = {
   rest: ['ファミリー亭', 'うどん処たけ', '珈琲ほたる', 'らーめん大吉', 'すし丸', '焼肉かぐら'],
   kan: ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'],
 };
+const BUSC_L = ['#c2006b', '#0a7a33', '#1a5fbd', '#b86400', '#6a35a0', '#00807f'];
 const POI_DEF = {
   conv: { sp: 7, max: 60 }, sup: { sp: 12, max: 20 }, bank: { sp: 8, max: 15 }, gas: { sp: 14, max: 15 },
   post: { sp: 16, max: 12 }, temple: { sp: 16, max: 12 }, shrine: { sp: 18, max: 10 }, rest: { sp: 9, max: 25 },
@@ -44,7 +45,7 @@ function ensureTown(i) {
   const x = i % W, y = (i / W) | 0;
   for (const t of S.towns) if (Math.hypot(t.x - x, t.y - y) < 11) return;
   const name = S.towns.length === 0 ? '本町' : genTownName(x, y, S.month);
-  S.towns.push({ id: S.towns.length + 1, x, y, name, born: S.month });
+  S.towns.push({ id: S.towns.length + 1, x, y, name, born: S.month }); if (S.towns.length > 1) chron(`${name}に人が住み始める`);
 }
 const townName = t => nameOf('t' + t.id, t.name);
 function riverName() { return nameOf('river', rpick(NM.pre, hash2(1, 2, S.seed)) + rpick('見田瀬野沢井'.split(''), hash2(3, 4, S.seed)) + '川'); }
@@ -173,6 +174,16 @@ function computeNames() {
   }
   D.poi = poi;
   for (const p of poi) labels.push({ t: 'poi', x: p.x, y: p.y, text: p.name, pri: p.type === 'temple' || p.type === 'shrine' ? 38 : 35, poi: p });
+  // バス停の名前（施設前 → 交差点名 → 町名＋丁目）
+  D.stopName = new Map(); const usedS = new Set();
+  for (const r of S.bus || []) for (const st of r.stops) { if (D.stopName.has(st)) continue; const x = st % W, y = (st / W) | 0; let n = '';
+    const f = S.facs.find(f => { const d = FDEF[f.t]; return x >= f.x - 2 && x < f.x + d.w + 2 && y >= f.y - 2 && y < f.y + d.h + 2; });
+    if (f) n = f.t === 'cityhall' ? (/市$/.test(S.name) ? '市役所前' : '役場前') : f.t === 'station' ? facName(f) + '前' : facName(f).replace(/^第\d+/, '') + '前';
+    if (!n) { const c = labels.find(l => l.t === 'cross' && Math.abs(l.x - x) <= 2 && Math.abs(l.y + 0.9 - y) <= 2); if (c) n = c.text; }
+    if (!n) { const k = townOf[st]; if (k >= 0) { const t = S.towns[k], no = D.chome.get(k + ':' + Math.floor((x - t.x + 3) / 6) + ':' + Math.floor((y - t.y + 3) / 6)); n = townName(t) + (no ? (NM.kan[no] || no) + '丁目' : ''); } else n = cityBase() + '口'; }
+    let m = n; for (const sfx of ['', '北', '南', '東', '西', '入口', '中央']) { m = n + sfx; if (!usedS.has(m)) break; } usedS.add(m); D.stopName.set(st, nameOf('s' + st, m)); }
+  for (const r of S.bus || []) for (const st of r.stops) labels.push({ t: 'stop', x: st % W, y: ((st / W) | 0) + 0.75, text: '◉ ' + D.stopName.get(st), pri: 34, col: BUSC_L[(r.no - 1) % BUSC_L.length] });
+  for (const r of S.bus || []) { const a = r.stops[0], b = r.stops[r.stops.length - 1]; r.label = `${D.stopName.get(a)} ⇄ ${D.stopName.get(b)}`; }
   D.labels = labels.sort((a, b) => b.pri - a.pri);
   D.namesVer = D.ver;
 }
