@@ -211,3 +211,13 @@ svg.spark{width:100%;height:90px;display:block}
 .chron li{display:flex;gap:10px;padding:5px 0;border-bottom:1px solid var(--line)}
 .chron .num{flex:none;width:86px;color:var(--mute);font-size:13px}
 body.tutoring #toasts{top:auto;bottom:84px}
+
+.pintypes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.pintypes button{display:flex;align-items:center;gap:8px;justify-content:flex-start;font-size:14px}
+.pintypes button[aria-checked=true]{border:2px solid var(--ink);font-weight:700}
+.pinic{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:12px 12px 12px 2px;transform:rotate(-45deg);color:#fff;font-size:12px;font-weight:700}
+.pinic{transform:none;border-radius:50%}
+.signwrap{background:#e9e9e6;border-radius:10px;padding:12px;margin:8px 0}
+.sign{display:block;width:100%;height:auto}
+.stbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.stbtns button{min-height:40px;font-size:14px}

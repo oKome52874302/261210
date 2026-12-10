@@ -16,6 +16,7 @@ const NM = {
   rest: ['ファミリー亭', 'うどん処たけ', '珈琲ほたる', 'らーめん大吉', 'すし丸', '焼肉かぐら'],
   kan: ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'],
 };
+const PIN_T = [{ id: 'spot', n: '名所', c: '#d6127e', g: '★' }, { id: 'shop', n: 'お店', c: '#e07b00', g: '店' }, { id: 'food', n: '食べ物', c: '#c0392b', g: '食' }, { id: 'home', n: '家', c: '#2f7d4a', g: '家' }, { id: 'school', n: '学校', c: '#1e6fd9', g: '学' }, { id: 'memo', n: 'メモ', c: '#4f5b62', g: 'メ' }];
 const BUSC_L = ['#c2006b', '#0a7a33', '#1a5fbd', '#b86400', '#6a35a0', '#00807f'];
 const POI_DEF = {
   conv: { sp: 7, max: 60 }, sup: { sp: 12, max: 20 }, bank: { sp: 8, max: 15 }, gas: { sp: 14, max: 15 },
@@ -53,6 +54,10 @@ function seaName() { return nameOf('sea', (S.neighbors.find(n => n.id === 'shiom
 function facName(f) {
   const t = D.townOf && D.townOf[f.y * W + f.x] >= 0 ? townName(S.towns[D.townOf[f.y * W + f.x]]) : cityBase();
   const c = cityBase(), same = S.facs.filter(g => g.t === f.t), first = same[0] === f;
+  if (f.t === 'station' && D.townOf) { const tk = D.townOf[f.y * W + f.x], sib = same.filter(g => D.townOf[g.y * W + g.x] === tk), k = sib.indexOf(f);
+    if (k > 0) { const o = sib[0], dx = f.x - o.x, dy = f.y - o.y, dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? '東' : '西') : (dy > 0 ? '南' : '北');
+      const cand = [dir + t, '新' + t, t + '中央', '北' + t, '南' + t, '東' + t, '西' + t]; const used = new Set(same.slice(0, same.indexOf(f)).map(g => facName(g).replace(/駅$/, '')));
+      return nameOf('f' + f.id, (cand.find(n => !used.has(n)) || t + (k + 1)) + '駅'); } }
   const def = {
     cityhall: S.name + (/市$/.test(S.name) ? '役所' : '役場'), school: t + '小', hospital: first ? c + '中央病院' : t + '病院', police: first ? c + '警察署' : t + '交番',
     fire: first ? c + '消防署' : t + '出張所', park: t + '公園', bigpark: t + '中央公園', well: '第' + (same.indexOf(f) + 1) + '水源', waterworks: t + '浄水場', sewage: t + '浄化センター',
@@ -184,6 +189,9 @@ function computeNames() {
     let m = n; for (const sfx of ['', '北', '南', '東', '西', '入口', '中央']) { m = n + sfx; if (!usedS.has(m)) break; } usedS.add(m); D.stopName.set(st, nameOf('s' + st, m)); }
   for (const r of S.bus || []) for (const st of r.stops) labels.push({ t: 'stop', x: st % W, y: ((st / W) | 0) + 0.75, text: '◉ ' + D.stopName.get(st), pri: 34, col: BUSC_L[(r.no - 1) % BUSC_L.length] });
   for (const r of S.bus || []) { const a = r.stops[0], b = r.stops[r.stops.length - 1]; r.label = `${D.stopName.get(a)} ⇄ ${D.stopName.get(b)}`; }
+  computeLines();
+  for (const L of D.lines) { const t = L.tiles[Math.floor(L.tiles.length / 2)]; labels.push({ t: 'line', x: t % W + 0.9, y: ((t / W) | 0) - 0.9, text: L.name, pri: 58, col: L.color }); }
+  for (const p of S.pins || []) labels.push({ t: 'pin', x: p.i % W, y: ((p.i / W) | 0) - 1.25, text: p.text, pri: 95, pin: p });
   D.labels = labels.sort((a, b) => b.pri - a.pri);
   D.namesVer = D.ver;
 }
@@ -191,4 +199,67 @@ function addressOf(i) {
   if (!D.townOf) return ''; const k = D.townOf[i]; if (k < 0) return S.name;
   const t = S.towns[k], x = i % W, y = (i / W) | 0, no = D.chome && D.chome.get(k + ':' + Math.floor((x - t.x + 3) / 6) + ':' + Math.floor((y - t.y + 3) / 6));
   return `${S.name} ${townName(t)}${no ? NM.kan[no] ? NM.kan[no] + '丁目' : no + '丁目' : ''}`;
+}
+
+/* ---------- 読みがな（駅名標用）：地名を生成に使った部品から読みを組み立てる ---------- */
+const YOMI_H = { 目: 'め', 七: 'なな', 菱: 'ひし', 古: 'ふる', 馬: 'うま', 鶴: 'つる', 柳: 'やなぎ', 若: 'わか', 桜: 'さくら', 梅: 'うめ', 松: 'まつ', 竹: 'たけ', 宮: 'みや', 石: 'いし', 岩: 'いわ', 寺: 'てら', 杉: 'すぎ', 栗: 'くり', 稲: 'いな', 早: 'はや', 赤: 'あか', 白: 'しら', 黒: 'くろ', 金: 'かな', 月: 'つき', 鷹: 'たか', 鹿: 'しか', 藤: 'ふじ', 葛: 'くず', 榎: 'えの', 桑: 'くわ', 萩: 'はぎ', 芦: 'あし', 荻: 'おぎ', 熊: 'くま', 神: 'かみ', 御: 'み', 堀: 'ほり', 久: 'く', 角: 'かど', 市: 'いち', 根: 'ね', 元: 'もと', 亀: 'かめ', 蓮: 'はす', 椿: 'つばき', 槙: 'まき', 井: 'い', 矢: 'や', 谷: 'たに', 大: 'おお', 小: 'こ', 高: 'たか', 長: 'なが', 浅: 'あさ', 深: 'ふか', 横: 'よこ', 平: 'ひら', 柴: 'しば', 牧: 'まき', 越: 'こし', 水: 'みず', 五: 'ご', 三: 'み', 八: 'や', 千: 'ち',
+  緑: 'みどり', 若葉: 'わかば', 希望: 'きぼう', 光: 'ひかり', 朝日: 'あさひ', 青葉: 'あおば', 美園: 'みその', 富士見: 'ふじみ', 泉: 'いずみ', 日の出: 'ひので', 旭: 'あさひ', 白樺: 'しらかば', 松風: 'まつかぜ', 花園: 'はなぞの', 本町: 'ほんまち', 岩井: 'いわい' };
+const YOMI_T = { 川: 'かわ', 瀬: 'せ', 島: 'しま', 橋: 'はし', 渡: 'わたり', 江: 'え', 津: 'つ', 浜: 'はま', 浦: 'うら', 崎: 'さき', 洲: 'す', 山: 'やま', 坂: 'さか', 尾: 'お', 台: 'だい', 根: 'ね', 峰: 'みね', 田: 'た', 野: 'の', 原: 'はら', 町: 'まち', 沢: 'さわ', 作: 'さく', 森: 'もり', 林: 'ばやし', 木: 'ぎ', 谷: 'や', 見: 'み', 塚: 'づか', 屋: 'や', 部: 'べ', 倉: 'くら', 池: 'いけ', 井: 'い', が丘: 'がおか', ヶ丘: 'がおか', 園: 'えん', 湾: 'わん', 口: 'ぐち', 前: 'まえ' };
+const YOMI_D = { 北: 'きた', 南: 'みなみ', 東: 'ひがし', 西: 'にし', 新: 'しん', 上: 'かみ', 下: 'しも', 中: 'なか' };
+function yomi(name) {
+  let s = name.replace(/駅$/, ''), out = '';
+  const kana = c => /[ぁ-ゖー]/.test(c);
+  const take = (dict, first) => { for (let L = 3; L >= 1; L--) { const p = s.slice(0, L); if (dict[p]) { out += dict[p]; s = s.slice(L); return true; } } if (s && kana(s[0])) { while (s && kana(s[0])) { out += s[0]; s = s.slice(1); } return true; } return false; };
+  if (s.length > 1 && YOMI_D[s[0]] && !YOMI_H[s.slice(0, 2)]) { out += YOMI_D[s[0]]; s = s.slice(1); }
+  if (!take(YOMI_H) && !take(YOMI_T)) return '';
+  while (s) if (!take(YOMI_T) && !take(YOMI_H)) return '';
+  return out;
+}
+const KANA_R = { きゃ: 'kya', きゅ: 'kyu', きょ: 'kyo', しゃ: 'sha', しゅ: 'shu', しょ: 'sho', ちゃ: 'cha', ちゅ: 'chu', ちょ: 'cho', にゃ: 'nya', にゅ: 'nyu', にょ: 'nyo', ひゃ: 'hya', ひゅ: 'hyu', ひょ: 'hyo', みゃ: 'mya', みゅ: 'myu', みょ: 'myo', りゃ: 'rya', りゅ: 'ryu', りょ: 'ryo', ぎゃ: 'gya', ぎゅ: 'gyu', ぎょ: 'gyo', じゃ: 'ja', じゅ: 'ju', じょ: 'jo', びゃ: 'bya', びゅ: 'byu', びょ: 'byo', ぴゃ: 'pya', ぴゅ: 'pyu', ぴょ: 'pyo' };
+'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽ'.split('').forEach((c, k) =>
+  KANA_R[c] = 'a i u e o ka ki ku ke ko sa shi su se so ta chi tsu te to na ni nu ne no ha hi fu he ho ma mi mu me mo ya yu yo ra ri ru re ro wa o n ga gi gu ge go za ji zu ze zo da ji zu de do ba bi bu be bo pa pi pu pe po'.split(' ')[k]);
+function romaji(h) {
+  let o = '';
+  for (let k = 0; k < h.length; k++) {
+    if (h[k] === 'っ') { const n = KANA_R[h.slice(k + 1, k + 3)] || KANA_R[h[k + 1]] || ''; o += n[0] === 'c' ? 't' : n[0] || ''; continue; }
+    const two = KANA_R[h.slice(k, k + 2)]; if (two) { o += two; k++; continue; }
+    if (h[k] === 'ー') continue; o += KANA_R[h[k]] || '';
+  }
+  o = o.replace(/ou/g, 'o').replace(/uu/g, 'u').replace(/oo(?=.)/g, 'o').replace(/n(?=[bmp])/g, 'm');
+  return o.charAt(0).toUpperCase() + o.slice(1);
+}
+
+/* ---------- 鉄道の路線：線路のつながりから駅の並び順を求める ---------- */
+const LINEC = ['#00933f', '#e4007f', '#0a6fd1', '#e07b00', '#7b3fb5', '#00a0a0'];
+function computeLines() {
+  const rc = new Int32Array(N).fill(-1), comps = [];
+  for (let s = 0; s < N; s++) { if (!S.rail[s] || rc[s] >= 0) continue; const c = []; rc[s] = comps.length; const q = [s];
+    while (q.length) { const i = q.pop(); c.push(i); const x = i % W, y = (i / W) | 0;
+      for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (S.rail[j] && rc[j] < 0) { rc[j] = comps.length; q.push(j); } } }
+    comps.push(c); }
+  const deg = i => { const x = i % W, y = (i / W) | 0; let d = 0; for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) d++; else if (S.rail[ny * W + nx]) d++; } return d; };
+  const edgeNb = i => { const x = i % W, y = (i / W) | 0; const e = x === W - 1 ? 'E' : x === 0 ? 'W' : y === 0 ? 'N' : ''; if (!e) return null;
+    const c = S.neighbors.filter(n => (n.edge === 'NE' ? 'N' : n.edge) === e); return c.sort((a, b) => Math.hypot(a.ex - x, a.ey - y) - Math.hypot(b.ex - x, b.ey - y))[0] || null; };
+  const lines = []; D.stLine = {};
+  comps.forEach(c => {
+    const st = S.facs.filter(f => f.t === 'station' && rc[f.y * W + f.x] === comps.indexOf(c)); if (!st.length) return;
+    const ends = c.filter(i => deg(i) <= 1 || edgeNb(i)), xs = c.map(i => i % W), ys = c.map(i => (i / W) | 0), horiz = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys);
+    const key = i => horiz ? i % W : (i / W) | 0, start = (ends.length ? ends : c).reduce((m, i) => key(i) < key(m) ? i : m);
+    const dist = new Map([[start, 0]]), q = [start];
+    for (let h = 0; h < q.length; h++) { const i = q[h], x = i % W, y = (i / W) | 0; for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (S.rail[j] && !dist.has(j)) { dist.set(j, dist.get(i) + 1); q.push(j); } } }
+    st.sort((a, b) => dist.get(a.y * W + a.x) - dist.get(b.y * W + b.x));
+    const far = c.reduce((m, i) => dist.get(i) > dist.get(m) ? i : m, start);
+    const nbA = edgeNb(start), nbB = far !== start ? edgeNb(far) : null, id = Math.min(...st.map(f => f.id)), k = lines.length;
+    const nm = nameOf('L' + id, (nbA || nbB) ? (nbB || nbA).name.replace(/(市|町|村)$/, '') + '線' : cityBase() + '線');
+    const L = { id, name: nm, color: LINEC[k % LINEC.length], code: String.fromCharCode(65 + k), stations: st, from: nbA, to: nbB, tiles: c };
+    st.forEach((f, n) => D.stLine[f.id] = { line: L, idx: n });
+    lines.push(L);
+  });
+  D.lines = lines;
+}
+function stationSignData(f) {
+  const s = D.stLine && D.stLine[f.id]; const nm = facName(f).replace(/駅$/, ''), y = nameOf('y' + f.id, yomi(nm));
+  if (!s) return { nm, y, ro: y ? romaji(y) : '', prev: '', next: '', no: '', color: '#666', line: '' };
+  const L = s.line, st = L.stations, pn = st[s.idx - 1], nx = st[s.idx + 1], short = g => facName(g).replace(/駅$/, '');
+  return { nm, y, ro: y ? romaji(y) : '', prev: pn ? short(pn) : L.from ? L.from.name + '方面' : '', next: nx ? short(nx) : L.to ? L.to.name + '方面' : '', no: L.code + String(s.idx + 1).padStart(2, '0'), color: L.color, line: L.name };
 }

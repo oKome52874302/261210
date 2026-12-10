@@ -93,7 +93,7 @@ function bindInput() {
     const dr = U.drag; const t = TOOLS.find(x => x.id === U.tool);
     if (dr) {
       if (Math.hypot(e.offsetX - dr.sx, e.offsetY - dr.sy) > 6) dr.moved = true;
-      if (dr.pan || ((t.kind === 'inspect' || t.kind === 'place') && dr.moved)) { dr.pan = true; R.cam.x -= (e.offsetX - dr.lx) / R.cam.z; R.cam.y -= (e.offsetY - dr.ly) / R.cam.z; clampCam(); dr.lx = e.offsetX; dr.ly = e.offsetY; R.dirty = true; return; }
+      if (dr.pan || ((t.kind === 'inspect' || t.kind === 'place' || t.kind === 'pin') && dr.moved)) { dr.pan = true; R.cam.x -= (e.offsetX - dr.lx) / R.cam.z; R.cam.y -= (e.offsetY - dr.ly) / R.cam.z; clampCam(); dr.lx = e.offsetX; dr.ly = e.offsetY; R.dirty = true; return; }
       dr.lx = e.offsetX; dr.ly = e.offsetY;
       if (inMap || true) updatePreview(dr.tx, dr.ty, clamp(tx, 0, W - 1), clamp(ty, 0, H - 1));
     } else if (t.kind === 'place' && inMap) updatePreview(tx, ty, tx, ty);
@@ -106,6 +106,7 @@ function bindInput() {
     const [tx, ty] = screenToTile(e.offsetX, e.offsetY); const ex = clamp(tx, 0, W - 1), ey = clamp(ty, 0, H - 1);
     if (t.kind === 'inspect') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) { U.inspect = ty * W + tx; R.sel = U.inspect; openSide(); U.tab = 'ov'; renderTabs(); renderPanel(true); R.dirty = true; } return; }
     if (dr.pan) return;
+    if (t.kind === 'pin') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) pinDialog(ty * W + tx); return; }
     commit(t, dr.tx, dr.ty, ex, ey);
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { U.ptrs.delete(e.pointerId); U.drag = null; U.pinch = null; R.preview = null; R.dirty = true; });
@@ -285,6 +286,8 @@ function inspectHtml(i) {
   if (fk >= 0) rows.push(['施設名', rn('f' + S.facs[fk].id, facName(S.facs[fk]))]);
   const po = D.poi && D.poi.find(q => q.i === i); if (po) rows.push(['お店など', rn(po.key, po.name)]);
   if (D.stopName && D.stopName.has(i)) rows.push(['バス停', rn('s' + i, D.stopName.get(i))]);
+  if (fk >= 0 && S.facs[fk].t === 'station') rows.push(['駅名標', `<button class="rn" data-sign="${S.facs[fk].id}">駅名標を見る</button>`]);
+  const pn = (S.pins || []).find(q => q.i === i); if (pn) rows.push(['書き込み', `${esc(pn.text || '（名前なし）')}<button class="rn" data-pin="${i}">直す</button>`]);
   rows.push(['位置', `${x}, ${y}`], ['標高・傾斜', `${elevM(T, i)}m・${T.slopeP[i].toFixed(1)}%`]);
   if (!T.water[i]) {
     rows.push(['地価', `${fmtN(D.price[i])}円/㎡`], ['浸水リスク', riskWord(floodEff(i)) + (D.levProt[i] > 0 ? '（堤防で軽減）' : '')], ['肥沃度・地下水', `${pct(T.fert[i])}・${pct(T.gw[i])}`], ['汚染', D.pol[i] > 0.05 ? pct(D.pol[i]) : 'なし'],
@@ -310,6 +313,7 @@ function panelOverview() {
   const t = D.tot, f = D.flow, w = warnings();
   let h = U.inspect >= 0 ? inspectHtml(U.inspect) : '';
   if (w.length) h += `<ul class="warns">${w.map(([a, b]) => `<li><b>${esc(a)}</b><br>${esc(b)}</li>`).join('')}</ul>`;
+  if (D.lines && D.lines.length) h += `<h3>鉄道</h3><ul class="buslist">${D.lines.map(L => `<li><span class="bno" style="background:${L.color}">${L.code}</span><span><b>${esc(L.name)}</b><small>駅 ${L.stations.length}・${esc(L.stations.map(f => facName(f).replace(/駅$/, '')).join('・'))}</small></span><button data-line="${L.id}">路線図</button></li>`).join('')}</ul>`;
   if (S.bus.length) h += `<h3>バス路線</h3><ul class="buslist">${S.bus.map(r => `<li><span class="bno" style="background:${BUSC[(r.no - 1) % BUSC.length]}">${r.no}</span><span><b>${esc(r.label || '')}</b><small>停留所 ${r.stops.length}・1日 約${fmtN(r.riders || 0)}人・収支 ${fmtN(Math.round((r.fare || 0) - (r.cost || 0)))}万円/月</small></span><button data-route="${r.no}">路線図</button></li>`).join('')}</ul>`;
   h += `<h3>需要</h3>${DEMAND_KEYS.map(([k, n]) => meter(n, D.dem[k])).join('')}`;
   h += `<h3>まちの姿</h3><div class="stats">
@@ -394,6 +398,9 @@ function bindPanel(el) {
   b('#bond20', () => { const r = issueBond(200000); if (r) setStatus(`<span class="warn">${esc(r)}</span>`); renderTop(); renderPanel(true); });
   b('#repay', () => { const r = repayBond(); if (r) setStatus(`<span class="warn">${esc(r)}</span>`); renderTop(); renderPanel(true); });
   el.querySelectorAll('[data-agree]').forEach(x => x.onclick = () => { const r = toggleAgreement(x.dataset.agree); if (r) setStatus(`<span class="warn">${esc(r)}</span>`); recomputeTotals(); renderPanel(true); });
+  el.querySelectorAll('[data-sign]').forEach(x => x.onclick = () => stationSign(+x.dataset.sign));
+  el.querySelectorAll('[data-pin]').forEach(x => x.onclick = () => pinDialog(+x.dataset.pin));
+  el.querySelectorAll('[data-line]').forEach(x => x.onclick = () => lineMap(+x.dataset.line));
   el.querySelectorAll('[data-route]').forEach(x => x.onclick = () => routeMap(+x.dataset.route));
   el.querySelectorAll('[data-rn]').forEach(x => x.onclick = () => renameDialog(x.dataset.rn, x.dataset.cur));
   el.querySelectorAll('[data-goto]').forEach(x => x.onclick = () => { const nb = S.neighbors.find(n => n.id === x.dataset.goto); centerOn(nb.ex, nb.ey, Math.max(R.cam.z, 1.2)); closeSide(); });
@@ -458,6 +465,65 @@ function mapImage() {
     modal(`<h2>${esc(S.name)}の地図</h2><p class="mute">パソコンは「ダウンロード」、スマホは画像を長押しで保存できます。</p><img class="mapimg" src="${url}" alt="${esc(S.name)}の地図">
       <div class="choices"><a class="primary btn" href="${url}" download="${esc(fn)}">ダウンロード</a><button data-close>閉じる</button></div>`);
   }, 'image/png');
+}
+function pinDialog(i) {
+  if (!S.pins) S.pins = []; const cur = S.pins.find(q => q.i === i); let type = cur ? cur.type : 'spot';
+  modal(`<h2>${cur ? '書き込みを直す' : '地図に書き込む'}</h2><p class="mute">好きな名前で、お気に入りの場所や架空のお店を地図に残せます。ゲームの計算には影響しません。</p>
+    <div class="pintypes" role="radiogroup" aria-label="種類">${PIN_T.map(t => `<button role="radio" data-pt="${t.id}" aria-checked="${t.id === type}"><span class="pinic" style="background:${t.c}">${t.g}</span>${t.n}</button>`).join('')}</div>
+    <input class="renameIn" id="pinIn" maxlength="20" placeholder="例：ひみつの展望台" value="${esc(cur ? cur.text : '')}" aria-label="名前">
+    <div class="choices"><button class="primary" id="pinOk">${cur ? '決定' : '書き込む'}</button>${cur ? '<button id="pinDel">消す</button>' : ''}<button data-close>やめる</button></div>`, el => {
+    const sel = () => el.querySelectorAll('[data-pt]').forEach(b => b.setAttribute('aria-checked', b.dataset.pt === type));
+    el.querySelectorAll('[data-pt]').forEach(b => b.onclick = () => { type = b.dataset.pt; sel(); });
+    const ok = () => { const text = el.querySelector('#pinIn').value.trim(); if (cur) Object.assign(cur, { type, text }); else S.pins.push({ i, type, text }); computeNames(); closeModal(); };
+    el.querySelector('#pinOk').onclick = ok; el.querySelector('#pinIn').onkeydown = e => { if (e.key === 'Enter') ok(); };
+    const d = el.querySelector('#pinDel'); if (d) d.onclick = () => { S.pins = S.pins.filter(q => q !== cur); computeNames(); closeModal(); };
+    setTimeout(() => el.querySelector('#pinIn').focus(), 0);
+  });
+}
+function signSvg(f) {
+  const d = stationSignData(f), c = d.color, fs = Math.min(52, 440 / Math.max(2, d.nm.length));
+  return `<svg class="sign" viewBox="0 0 600 260" role="img" aria-label="${esc(d.nm)}駅の駅名標" font-family="'BIZ UDPGothic','Hiragino Sans',sans-serif">
+    <rect x="1" y="1" width="598" height="258" rx="10" fill="#fff" stroke="#c9c9c9" stroke-width="2"/>
+    ${d.no ? `<rect x="26" y="26" width="72" height="72" rx="14" fill="#fff" stroke="${c}" stroke-width="6"/><text x="62" y="56" text-anchor="middle" font-size="18" font-weight="700" fill="#222">${d.no.slice(0, 1)}</text><text x="62" y="86" text-anchor="middle" font-size="28" font-weight="700" fill="#222">${d.no.slice(1)}</text>` : ''}
+    ${d.y ? `<text x="320" y="56" text-anchor="middle" font-size="22" fill="#333">${esc(d.y)}</text>` : ''}
+    <text x="320" y="${d.y ? 116 : 104}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#111">${esc(d.nm)}</text>
+    ${d.ro ? `<text x="320" y="148" text-anchor="middle" font-size="19" fill="#444" font-family="Overpass,'Helvetica Neue',sans-serif">${esc(d.ro)}</text>` : ''}
+    <rect x="0" y="166" width="600" height="46" fill="${c}"/><path d="M300 166 l14 23 l-14 23 z" fill="#fff" opacity=".9"/>
+    <text x="24" y="196" font-size="20" font-weight="700" fill="#fff">${d.prev ? '◀ ' + esc(d.prev) : ''}</text>
+    <text x="576" y="196" text-anchor="end" font-size="20" font-weight="700" fill="#fff">${d.next ? esc(d.next) + ' ▶' : ''}</text>
+    <text x="300" y="242" text-anchor="middle" font-size="15" fill="#555">${esc(d.line || '（線路がまだ他の駅につながっていません）')}</text></svg>`;
+}
+function stationSign(fid) {
+  computeNames(); const f = S.facs.find(g => g.id === fid); if (!f) return; const d = stationSignData(f);
+  modal(`<h2>${esc(d.nm)}駅</h2><div class="signwrap">${signSvg(f)}</div>
+    <p class="mute">読みがなは地名の部品から自動で付けています。変えたい場合は「読みを変える」から（ひらがなで入力）。</p>
+    <div class="choices"><button class="primary" data-close>閉じる</button><button id="sgImg">画像で保存</button><button id="sgName">駅名を変える</button><button id="sgYomi">読みを変える</button></div>`, el => {
+    el.querySelector('#sgName').onclick = () => renameDialog('f' + f.id, facName(f));
+    el.querySelector('#sgYomi').onclick = () => renameDialog('y' + f.id, d.y);
+    el.querySelector('#sgImg').onclick = () => svgToPng(el.querySelector('svg.sign'), 1200, 520, d.nm + '駅.png');
+  });
+}
+function svgToPng(svg, w, h, fn) {
+  const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg)), im = new Image();
+  im.onload = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(im, 0, 0, w, h);
+    c.toBlob(b => { const url = URL.createObjectURL(b); modal(`<h2>画像で保存</h2><p class="mute">パソコンは「ダウンロード」、スマホは画像を長押しで保存できます。</p><img class="mapimg" src="${url}" alt="${esc(fn)}"><div class="choices"><a class="primary btn" href="${url}" download="${esc(fn)}">ダウンロード</a><button data-close>閉じる</button></div>`); }, 'image/png'); };
+  im.src = src;
+}
+function lineMap(id) {
+  computeNames(); const L = D.lines.find(l => l.id === id); if (!L) return; const st = L.stations, n = st.length + (L.from ? 1 : 0) + (L.to ? 1 : 0), gap = 70, w = Math.max(340, (n - 1) * gap + 90);
+  const items = [...(L.from ? [{ t: L.from.name + '方面', ext: 1 }] : []), ...st.map((f, k) => ({ t: facName(f).replace(/駅$/, ''), no: L.code + String(k + 1).padStart(2, '0'), f })), ...(L.to ? [{ t: L.to.name + '方面', ext: 1 }] : [])];
+  const X = k => 45 + k * gap;
+  const svg = `<svg viewBox="0 0 ${w} 260" width="${w}" height="260" role="img" aria-label="${esc(L.name)}の路線図" style="max-width:none" font-family="'BIZ UDPGothic',sans-serif">
+    <line x1="${X(0)}" x2="${X(n - 1)}" y1="210" y2="210" stroke="${L.color}" stroke-width="10" stroke-linecap="round"/>
+    ${items.map((it, k) => it.ext ? `<line x1="${X(k)}" x2="${X(k)}" y1="210" y2="210" stroke="#fff" stroke-width="10" stroke-dasharray="4 4"/><text x="${X(k)}" y="188" font-size="13" fill="currentColor" writing-mode="vertical-rl" text-anchor="end" opacity=".7">${esc(it.t)}</text>`
+      : `<rect x="${X(k) - 11}" y="199" width="22" height="22" rx="6" fill="#fff" stroke="#222" stroke-width="2.5"/><text x="${X(k)}" y="246" text-anchor="middle" font-size="11" fill="currentColor">${it.no}</text>
+      <text x="${X(k)}" y="186" font-size="15" font-weight="700" fill="currentColor" writing-mode="vertical-rl" text-anchor="end">${esc(it.t)}</text>`).join('')}</svg>`;
+  modal(`<h2><span class="bno" style="background:${L.color}">${L.code}</span> ${esc(L.name)}</h2><p class="mute">駅 ${st.length}・全長 約${(L.tiles.length * 0.05).toFixed(1)}km${L.from || L.to ? '・隣町と直通' : ''}。駅を選ぶと駅名標が見られます。</p>
+    <div class="routewrap">${svg}</div><div class="stbtns">${st.map(f => `<button data-st="${f.id}">${esc(facName(f))}</button>`).join('')}</div>
+    <div class="choices"><button class="primary" data-close>閉じる</button><button id="lnName">路線名を変える</button></div>`, el => {
+    el.querySelectorAll('[data-st]').forEach(b => b.onclick = () => stationSign(+b.dataset.st));
+    el.querySelector('#lnName').onclick = () => renameDialog('L' + L.id, L.name);
+  });
 }
 function routeMap(no) {
   computeNames(); const r = S.bus.find(b => b.no === no); if (!r) return; const col = BUSC[(no - 1) % BUSC.length], n = r.stops.length, gap = 64, w = Math.max(320, (n - 1) * gap + 80);

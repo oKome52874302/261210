@@ -353,9 +353,20 @@ function drawLabels(g) {
     else if (t === 'cross') { if (z < 1.3) continue; kind = 'x'; }
     else if (t === 'poi') { if (z < 1.3) continue; kind = 'poi'; }
     else if (t === 'stop') { if (z < 1.5) continue; sz = 12; col = L.col; }
+    else if (t === 'line') { if (z < 0.8) continue; sz = 13; col = L.col; }
+    else if (t === 'pin') { if (z < 0.45) continue; kind = 'pin'; }
     const sx = (L.x * TS + TS / 2 - cam.x) * z, sy = (L.y * TS + TS / 2 - cam.y) * z;
     if (sx < -120 || sy < -60 || sx > R.vw + 120 || sy > R.vh + 60) continue;
     sz *= k; g.font = `700 ${sz}px "BIZ UDPGothic",sans-serif`;
+    if (kind === 'pin') { // 自分の書き込み：しずく形のピン＋名前
+      const pt = PIN_T.find(q => q.id === L.pin.type) || PIN_T[0], px = sx, py = sy + 1.25 * TS * z;
+      g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(px, py, 5, 2, 0, 0, 7); g.fill();
+      g.fillStyle = pt.c; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(px, py); g.bezierCurveTo(px - 4, py - 8, px - 11, py - 12, px - 11, py - 20); g.arc(px, py - 20, 11, Math.PI, 0); g.bezierCurveTo(px + 11, py - 12, px + 4, py - 8, px, py); g.fill(); g.stroke();
+      g.fillStyle = '#fff'; g.font = '700 12px "BIZ UDPGothic",sans-serif'; g.fillText(pt.g, px, py - 19.5);
+      boxes.push([px - 12, py - 32, px + 12, py]);
+      if (text) { g.font = '700 13px "BIZ UDPGothic",sans-serif'; g.textAlign = 'left'; g.strokeStyle = a.halo; g.lineWidth = 4; g.strokeText(text, px + 14, py - 20); g.fillStyle = R.dark ? '#fff' : pt.c; g.fillText(text, px + 14, py - 20); g.textAlign = 'center'; boxes.push([px + 12, py - 30, px + 16 + g.measureText(text).width, py - 10]); }
+      continue;
+    }
     if (kind === 'poi') {
       const ib = [sx - 8, sy - 8, sx + 8, sy + 8]; if (hit(ib)) continue; boxes.push(ib); poiIcon(g, L.poi, sx, sy);
       if (z >= 1.8) { g.font = '700 12px "BIZ UDPGothic",sans-serif'; const tw = g.measureText(text).width, nb = [sx + 10, sy - 8, sx + 12 + tw, sy + 8];

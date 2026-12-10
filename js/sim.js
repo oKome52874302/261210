@@ -20,7 +20,7 @@ function newState(seed, name, funds, diff) {
     v: 1, seed, name, month: 0, funds: funds ?? DIFF[diff || 'normal'].funds, diff: diff || 'normal', yearStart: { pop: 0, funds: funds ?? DIFF[diff || 'normal'].funds }, rates: { res: 6, prop: 1.4, corp: 6 },
     road: new Uint8Array(N), rail: new Uint8Array(N), zone: new Uint8Array(N), lvl: new Uint8Array(N), levee: new Uint8Array(N), cleared: new Uint8Array(N),
     facs: [], bonds: [], neighbors: NEIGHBOR_TPL.map(n => ({ ...n })), agree: {}, tips: {}, missions: {}, hist: [], log: [], events: {},
-    econ: { phase: rnd() * 6.28, index: 1 }, born: new Uint16Array(N), towns: [], names: {}, bus: [], chron: [], approval: 60, grant: 0, streak: 0, lowAp: 0, promise: null, boost: {}, fid: 1,
+    econ: { phase: rnd() * 6.28, index: 1 }, born: new Uint16Array(N), towns: [], names: {}, bus: [], chron: [], pins: [], approval: 60, grant: 0, streak: 0, lowAp: 0, promise: null, boost: {}, fid: 1,
   };
   placeStubs();
   initDerived();
@@ -655,7 +655,7 @@ const ARR = ['road', 'rail', 'zone', 'lvl', 'levee', 'cleared'];
 function serialize() { const o = { ...S }; for (const k of ARR) o[k] = rle(S[k]); o.born = rle(S.born); o.facs = S.facs.map(f => ({ t: f.t, x: f.x, y: f.y, id: f.id })); return o; }
 function deserialize(o) {
   T = genTerrain(o.seed); S = { ...o }; for (const k of ARR) S[k] = unrle(o[k], N);
-  S.neighbors = o.neighbors.map(n => ({ ...n })); S.names = o.names || {}; S.towns = o.towns || []; S.bus = o.bus || []; S.chron = o.chron || [];
+  S.neighbors = o.neighbors.map(n => ({ ...n })); S.names = o.names || {}; S.towns = o.towns || []; S.bus = o.bus || []; S.chron = o.chron || []; S.pins = o.pins || [];
   S.born = o.born ? unrle(o.born, N, Uint16Array) : new Uint16Array(N);
   if (!o.born) for (let i = 0; i < N; i++) if (S.lvl[i]) S.born[i] = 1;
   initDerived();
