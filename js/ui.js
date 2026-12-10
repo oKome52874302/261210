@@ -241,7 +241,12 @@ function inspectHtml(i) {
   else if (S.rail[i]) title = '鉄道';
   if (S.levee[i]) title = '堤防';
   if (fk >= 0) { const f = S.facs[fk]; title = FDEF[f.t].name + (f.conn && (f.t !== 'station' || f.active) ? '' : '（機能していません）'); }
-  const rows = [['位置', `${x}, ${y}`], ['標高・傾斜', `${elevM(T, i)}m・${T.slopeP[i].toFixed(1)}%`]];
+  const rn = (k, v) => `${esc(v)}<button class="rn" data-rn="${k}" data-cur="${esc(v)}">名前を変える</button>`;
+  const rows = [];
+  if (!T.water[i] && D.townOf && D.townOf[i] >= 0) { const t = S.towns[D.townOf[i]]; rows.push(['住所', esc(addressOf(i))], ['町名', rn('t' + t.id, townName(t))]); }
+  if (fk >= 0) rows.push(['施設名', rn('f' + S.facs[fk].id, facName(S.facs[fk]))]);
+  const po = D.poi && D.poi.find(q => q.i === i); if (po) rows.push(['お店など', rn(po.key, po.name)]);
+  rows.push(['位置', `${x}, ${y}`], ['標高・傾斜', `${elevM(T, i)}m・${T.slopeP[i].toFixed(1)}%`]);
   if (!T.water[i]) {
     rows.push(['地価', `${fmtN(D.price[i])}円/㎡`], ['浸水リスク', riskWord(floodEff(i)) + (D.levProt[i] > 0 ? '（堤防で軽減）' : '')], ['肥沃度・地下水', `${pct(T.fert[i])}・${pct(T.gw[i])}`], ['汚染', D.pol[i] > 0.05 ? pct(D.pol[i]) : 'なし'],
       ['道路まで', D.accDist[i] <= 5 ? D.accDist[i] + 'マス' : 'なし（建物が建たない）']);
@@ -348,6 +353,7 @@ function bindPanel(el) {
   b('#bond20', () => { const r = issueBond(200000); if (r) setStatus(`<span class="warn">${esc(r)}</span>`); renderTop(); renderPanel(true); });
   b('#repay', () => { const r = repayBond(); if (r) setStatus(`<span class="warn">${esc(r)}</span>`); renderTop(); renderPanel(true); });
   el.querySelectorAll('[data-agree]').forEach(x => x.onclick = () => { const r = toggleAgreement(x.dataset.agree); if (r) setStatus(`<span class="warn">${esc(r)}</span>`); recomputeTotals(); renderPanel(true); });
+  el.querySelectorAll('[data-rn]').forEach(x => x.onclick = () => renameDialog(x.dataset.rn, x.dataset.cur));
   el.querySelectorAll('[data-goto]').forEach(x => x.onclick = () => { const nb = S.neighbors.find(n => n.id === x.dataset.goto); centerOn(nb.ex, nb.ey, Math.max(R.cam.z, 1.2)); closeSide(); });
 }
 function openSide() { $('#side').classList.add('open'); }
@@ -385,19 +391,35 @@ function startNew(seed, name, diff) {
   setTool('inspect');
 }
 function fitZoom() { return Math.min(R.vw / (W * TS), R.vh / (H * TS)); }
-function afterLoad() { buildTerrain(); R.dirty = true; U.prevPop = D.tot.pop; renderTop(); renderPanel(true); const g = $('#guide'); g.dataset.k = ''; renderGuide(); }
+function afterLoad() { computeNames(); buildTerrain(); R.dirty = true; U.prevPop = D.tot.pop; renderTop(); renderPanel(true); const g = $('#guide'); g.dataset.k = ''; renderGuide(); }
 function save(silent) { try { localStorage.setItem(U.saveKey, JSON.stringify(serialize())); if (!silent) toast('保存しました', 'このブラウザに保存されます。'); } catch (e) { if (!silent) toast('保存できませんでした', 'このブラウザでは保存が使えないようです。'); } }
 function loadSaved() { try { const s = localStorage.getItem(U.saveKey); if (!s) return false; deserialize(JSON.parse(s)); U.undo = []; updUndo(); afterLoad(); centerOnHall(); return true; } catch (e) { return false; } }
 function centerOnHall() { const h = S.facs.find(f => f.t === 'cityhall'); if (h) centerOn(h.x + 1, h.y + 1, Math.max(1, fitZoom() * 1.6)); else centerOn(W / 2, H / 2, fitZoom() * 1.4); }
 function menu() {
   const prev = U.speed; setSpeed(0);
   modal(`<h2>メニュー</h2><div class="choices">
-    <button id="mSave" class="primary">保存する</button><button id="mLoad">保存した街を読み込む</button><button id="mNew">新しい街をつくる</button><button id="mHelp">遊び方</button>
+    <button id="mSave" class="primary">保存する</button><button id="mLoad">保存した街を読み込む</button><button id="mNew">新しい街をつくる</button><button id="mImg">地図を画像にする</button><button id="mHelp">遊び方</button>
     <button data-close>閉じる</button></div>`, el => {
     el.querySelector('#mSave').onclick = () => { save(); closeModal(); setSpeed(prev); };
     el.querySelector('#mLoad').onclick = () => { closeModal(); if (!loadSaved()) toast('保存データがありません', ''); };
     el.querySelector('#mNew').onclick = () => { closeModal(); newGameDialog(); };
     el.querySelector('#mHelp').onclick = help;
+    el.querySelector('#mImg').onclick = mapImage;
+  });
+}
+function mapImage() {
+  computeNames(); const c = exportMap(1.5);
+  c.toBlob(b => {
+    const url = URL.createObjectURL(b), fn = `${S.name}_${yearOf(S.month)}年.png`;
+    modal(`<h2>${esc(S.name)}の地図</h2><p class="mute">パソコンは「ダウンロード」、スマホは画像を長押しで保存できます。</p><img class="mapimg" src="${url}" alt="${esc(S.name)}の地図">
+      <div class="choices"><a class="primary btn" href="${url}" download="${esc(fn)}">ダウンロード</a><button data-close>閉じる</button></div>`);
+  }, 'image/png');
+}
+function renameDialog(key, cur) {
+  modal(`<h2>名前を変える</h2><p class="mute">地図に表示される名前です。空にすると元に戻ります。</p><input class="renameIn" id="rnIn" maxlength="16" value="${esc(cur)}" aria-label="新しい名前">
+    <div class="choices"><button class="primary" id="rnOk">決定</button><button data-close>やめる</button></div>`, el => {
+    const ok = () => { const v = el.querySelector('#rnIn').value.trim(); if (v) S.names[key] = v; else delete S.names[key]; computeNames(); closeModal(); };
+    el.querySelector('#rnOk').onclick = ok; el.querySelector('#rnIn').onkeydown = e => { if (e.key === 'Enter') ok(); };
   });
 }
 function help() {
@@ -419,7 +441,7 @@ function frame(now) {
     U.last = now; tick(); R.dirty = true; renderTop();
     if (S.month % 12 === 0) save(true);
   }
-  if (S) { runEvents(); flushTips(now); if (R.dirty) draw(); if (U.ver !== D.ver && now - (U.lastPanel || 0) > 500) { U.ver = D.ver; U.lastPanel = now; renderPanel(); renderGuide(); } }
+  if (S) { runEvents(); flushTips(now); if (D.namesVer !== D.ver && now - (U.lastNames || 0) > 700) { U.lastNames = now; computeNames(); R.dirty = true; } if (R.dirty) draw(); if (U.ver !== D.ver && now - (U.lastPanel || 0) > 500) { U.ver = D.ver; U.lastPanel = now; renderPanel(); renderGuide(); } }
   requestAnimationFrame(frame);
 }
 function boot(data) {
@@ -436,6 +458,9 @@ function boot(data) {
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { U.tab = b.dataset.tab; renderTabs(); renderPanel(true); $('#panel').scrollTop = 0; });
   $('#undoBtn').onclick = undo; updUndo();
   $('#routeBtn').onclick = () => { U.straight = !U.straight; $('#routeBtn').textContent = U.straight ? '引き方：まっすぐ' : '引き方：自動ルート'; U.pvKey = ''; };
+  const applyStyle = () => { $('#styleBtn').textContent = R.style === 'atlas' ? '地形図にする' : '道路地図にする'; if (S) buildTerrain(); R.forestVer = null; R.dirty = true; };
+  try { R.style = localStorage.getItem('zk-style') || 'atlas'; } catch (e) { }
+  $('#styleBtn').onclick = () => { R.style = R.style === 'atlas' ? 'topo' : 'atlas'; try { localStorage.setItem('zk-style', R.style); } catch (e) { } applyStyle(); }; applyStyle();
   $('#menuBtn').onclick = menu; $('#sideBtn').onclick = () => $('#side').classList.toggle('open');
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && !U.evq.length && !$('#mBody').querySelector('[data-k]') && $('#mBody').querySelector('[data-close]')) closeModal(); });
   window.claude?.hot?.snapshot?.(() => S ? { save: serialize(), cam: R.cam, tool: U.tool, tab: U.tab, speed: U.speed } : {});

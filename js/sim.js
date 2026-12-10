@@ -20,7 +20,7 @@ function newState(seed, name, funds, diff) {
     v: 1, seed, name, month: 0, funds: funds ?? DIFF[diff || 'normal'].funds, diff: diff || 'normal', yearStart: { pop: 0, funds: funds ?? DIFF[diff || 'normal'].funds }, rates: { res: 6, prop: 1.4, corp: 6 },
     road: new Uint8Array(N), rail: new Uint8Array(N), zone: new Uint8Array(N), lvl: new Uint8Array(N), levee: new Uint8Array(N), cleared: new Uint8Array(N),
     facs: [], bonds: [], neighbors: NEIGHBOR_TPL.map(n => ({ ...n })), agree: {}, tips: {}, missions: {}, hist: [], log: [], events: {},
-    econ: { phase: rnd() * 6.28, index: 1 }, approval: 60, grant: 0, streak: 0, lowAp: 0, promise: null, boost: {}, fid: 1,
+    econ: { phase: rnd() * 6.28, index: 1 }, born: new Uint16Array(N), towns: [], names: {}, approval: 60, grant: 0, streak: 0, lowAp: 0, promise: null, boost: {}, fid: 1,
   };
   placeStubs();
   initDerived();
@@ -309,7 +309,7 @@ function grow() {
     const l = S.lvl[i], k = zKey(z), dem = D.dem[k];
     let tgt = (ch && D.accDist[i] <= (z === 6 ? 5 : 3)) ? targetLevel(z, i) : 0;
     if (u.waterShort && z <= 5) tgt = Math.min(tgt, l);
-    if (l < tgt && dem > 0.02) { if (rnd() < 0.05 + 0.3 * dem) { S.lvl[i]++; S.cleared[i] = 1; built++; } }
+    if (l < tgt && dem > 0.02) { if (rnd() < 0.05 + 0.3 * dem) { if (!S.lvl[i]) { S.born[i] = S.month || 1; ensureTown(i); } S.lvl[i]++; S.cleared[i] = 1; built++; } }
     else if (l > tgt) { if (rnd() < 0.06) S.lvl[i]--; }
     else if (l > 0 && dem < -0.35) { if (rnd() < 0.04 * -dem) S.lvl[i]--; }
     if (l > 0 && u.waterShort && z <= 5 && rnd() < 0.02 * (1 - u.waterRatio)) S.lvl[i]--;
@@ -603,7 +603,7 @@ function placeFac(type, x, y) {
   const c = checkFac(type, x, y); if (!c.ok) return c.why; if (c.cost > S.funds) return '資金が足りません。';
   S.funds -= c.cost; const d = FDEF[type];
   for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) { const i = yy * W + xx; S.zone[i] = 0; S.lvl[i] = 0; S.cleared[i] = 1; }
-  S.facs.push({ t: type, x, y, id: S.fid++ }); rebuildFacAt(); D.dirtyNet = true; D.dirtyCov = true; D.ver++;
+  S.facs.push({ t: type, x, y, id: S.fid++ }); ensureTown(y * W + x); rebuildFacAt(); D.dirtyNet = true; D.dirtyCov = true; D.ver++;
   const tipMap = { cityhall: 'start', park: 'parks', bigpark: 'parks', station: 'tod', thermal: 'dengen', solar: 'dengen', port: 'coast', michinoeki: 'michinoeki', sewage: 'watersheds', waterworks: 'watersheds', fire: 'fire' };
   if (tipMap[type]) HOOK.tip(tipMap[type]);
   if (T.flood[y * W + x] > 0.4) HOOK.tip('floodplain');
@@ -620,12 +620,16 @@ function toggleAgreement(id) {
 
 /* ---------- 保存 ---------- */
 function rle(a) { const o = []; let p = a[0], c = 0; for (let i = 0; i < a.length; i++) { if (a[i] === p) c++; else { o.push(p, c); p = a[i]; c = 1; } } o.push(p, c); return o; }
-function unrle(o, n) { const a = new Uint8Array(n); let k = 0; for (let i = 0; i < o.length; i += 2) { a.fill(o[i], k, k + o[i + 1]); k += o[i + 1]; } return a; }
+function unrle(o, n, C) { const a = new (C || Uint8Array)(n); let k = 0; for (let i = 0; i < o.length; i += 2) { a.fill(o[i], k, k + o[i + 1]); k += o[i + 1]; } return a; }
 const ARR = ['road', 'rail', 'zone', 'lvl', 'levee', 'cleared'];
-function serialize() { const o = { ...S }; for (const k of ARR) o[k] = rle(S[k]); o.facs = S.facs.map(f => ({ t: f.t, x: f.x, y: f.y, id: f.id })); return o; }
+function serialize() { const o = { ...S }; for (const k of ARR) o[k] = rle(S[k]); o.born = rle(S.born); o.facs = S.facs.map(f => ({ t: f.t, x: f.x, y: f.y, id: f.id })); return o; }
 function deserialize(o) {
   T = genTerrain(o.seed); S = { ...o }; for (const k of ARR) S[k] = unrle(o[k], N);
-  S.neighbors = o.neighbors.map(n => ({ ...n })); initDerived();
+  S.neighbors = o.neighbors.map(n => ({ ...n })); S.names = o.names || {}; S.towns = o.towns || [];
+  S.born = o.born ? unrle(o.born, N, Uint16Array) : new Uint16Array(N);
+  if (!o.born) for (let i = 0; i < N; i++) if (S.lvl[i]) S.born[i] = 1;
+  initDerived();
+  if (!o.towns) { for (const f of S.facs) ensureTown(f.y * W + f.x); for (let i = 0; i < N; i++) if (S.lvl[i]) ensureTown(i); }
 }
 function score() { const t = D.tot; const ms = MISSIONS.filter(m => S.missions[m.id]).length;
   const parts = { pop: t.pop, jobs: Math.round(t.jobs * 0.5), ap: Math.round(S.approval * 50), ms: ms * 1000, money: Math.round(Math.max(0, S.funds) / 100) };
