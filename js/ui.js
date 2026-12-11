@@ -68,9 +68,11 @@ function setOverlay(k, user) { R.ov = k; if (user) U.userOv = k; $('#ovSel').val
 function setTool(id) {
   U.tool = id; setOverlay(TOOL_OV[id] || U.userOv || 'none');
   $('#routeBtn').hidden = !['road', 'avenue', 'rail'].includes(id); document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === id)); R.preview = null; R.dirty = true; if ($('#tut')) { $('#tut').dataset.k = ''; }
-  const t = TOOLS.find(x => x.id === id); setStatus(`<b>${esc(t.name)}</b><br>${esc(t.desc)}${t.fac ? `<br>建設費 ${fmtMoney(FDEF[t.fac].cost)}・維持費 月${fmtN(FDEF[t.fac].up)}万円` : ''}`);
-  if (id === 'inspect') setTimeout(() => { if (U.tool === 'inspect') setStatus(''); }, 2500);
+  const t = TOOLS.find(x => x.id === id), cost = t.fac ? `建設費 ${fmtMoney(FDEF[t.fac].cost)}・維持費 月${fmtN(FDEF[t.fac].up)}万円` : '';
+  if (isPhone()) { closeSide(); setStatus(`<b>${esc(t.name)}</b>${cost ? '　' + cost : ''}`); const my = U.stId = (U.stId || 0) + 1; setTimeout(() => { if (U.stId === my) setStatus(''); }, 2200); }
+  else { setStatus(`<b>${esc(t.name)}</b><br>${esc(t.desc)}${cost ? '<br>' + cost : ''}`); if (id === 'inspect') setTimeout(() => { if (U.tool === 'inspect') setStatus(''); }, 2500); }
 }
+const isPhone = () => matchMedia('(max-width:600px)').matches;
 function setStatus(h) { $('#status').innerHTML = h; }
 
 /* ---------- 入力 ---------- */
@@ -78,6 +80,7 @@ function bindInput() {
   const cv = R.cv;
   cv.addEventListener('contextmenu', e => e.preventDefault());
   cv.addEventListener('pointerdown', e => {
+    if (matchMedia('(max-width:900px)').matches && $('#side').classList.contains('open')) { closeSide(); U.drag = null; U.skipUp = true; return; }
     U.shift = e.shiftKey; cv.setPointerCapture(e.pointerId); U.ptrs.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
     if (U.ptrs.size === 2) { const [a, b] = [...U.ptrs.values()]; U.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 }; U.drag = null; R.preview = null; return; }
     const [tx, ty] = screenToTile(e.offsetX, e.offsetY);
@@ -99,12 +102,12 @@ function bindInput() {
     } else if (t.kind === 'place' && inMap) updatePreview(tx, ty, tx, ty);
   });
   const up = e => {
-    U.ptrs.delete(e.pointerId); if (U.pinch) { if (U.ptrs.size < 2) U.pinch = null; U.drag = null; return; }
+    U.ptrs.delete(e.pointerId); if (U.skipUp) { U.skipUp = false; return; } if (U.pinch) { if (U.ptrs.size < 2) U.pinch = null; U.drag = null; return; }
     const dr = U.drag; U.drag = null; if (!dr) return;
     const t = TOOLS.find(x => x.id === U.tool);
     if (dr.pan && dr.moved) return;
     const [tx, ty] = screenToTile(e.offsetX, e.offsetY); const ex = clamp(tx, 0, W - 1), ey = clamp(ty, 0, H - 1);
-    if (t.kind === 'inspect') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) { U.inspect = ty * W + tx; R.sel = U.inspect; openSide(); U.tab = 'ov'; renderTabs(); renderPanel(true); R.dirty = true; } return; }
+    if (t.kind === 'inspect') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) { U.inspect = ty * W + tx; R.sel = U.inspect; if (tutOn() && isPhone() && TUT[S.tut].tool && TUT[S.tut].tool !== 'inspect') { hoverInfo(U.inspect); const my = U.stId = (U.stId || 0) + 1; setTimeout(() => { if (U.stId === my) setStatus(''); }, 2500); R.dirty = true; return; } openSide(); U.tab = 'ov'; renderTabs(); renderPanel(true); R.dirty = true; } return; }
     if (dr.pan) return;
     if (t.kind === 'pin') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) pinDialog(ty * W + tx); return; }
     commit(t, dr.tx, dr.ty, ex, ey);
@@ -192,20 +195,23 @@ function renderTut() {
   document.body.classList.toggle('tutoring', tutOn());
   if (!tutOn()) { el.hidden = true; return; }
   const st = TUT[S.tut]; el.hidden = false; $('#guide').hidden = true;
-  const tool = st.tool && TOOLS.find(x => x.id === st.tool), key = S.tut + '';
+  const tool = st.tool && TOOLS.find(x => x.id === st.tool), mini = !U.tutOpen && ((st.tool && U.tool === st.tool) || (isPhone() && U.tutSeen === S.tut && !st.next) || (matchMedia('(max-width:900px)').matches && $('#side').classList.contains('open'))), key = S.tut + (mini ? 'm' : '');
+  el.classList.toggle('mini', mini);
   if (el.dataset.k !== key) {
     el.dataset.k = key;
-    el.innerHTML = `<div class="tp">${S.tut + 1} / ${TUT.length}</div><b>${esc(st.t)}</b><p>${esc(st.b)}</p><div class="tb">
+    if (mini) { el.innerHTML = `<span class="tp">${S.tut + 1}/${TUT.length}</span><b>${esc(st.t)}</b><button class="ghost" id="tOpen" aria-label="説明を開く">説明</button>`; el.querySelector('#tOpen').onclick = () => { U.tutOpen = true; el.dataset.k = ''; renderTut(); }; }
+    else el.innerHTML = `<div class="tp">${S.tut + 1} / ${TUT.length}</div><b>${esc(st.t)}</b><p>${esc(st.b)}</p><div class="tb">${(st.tool && U.tool === st.tool) || U.tutOpen ? '<button id="tMin">たたむ</button>' : ''}
       ${tool && U.tool !== st.tool ? `<button class="primary" id="tGo">${esc(tool.name)}を選ぶ</button>` : ''}${st.next ? `<button class="primary" id="tNext">${S.tut === TUT.length - 1 ? 'はじめる' : '次へ'}</button>` : ''}${st.skip ? '<button id="tSkip">あとでやる</button>' : ''}
       <button class="ghost" id="tEnd">チュートリアルを終える</button></div>`;
     const b = (id, fn) => { const e = el.querySelector(id); if (e) e.onclick = fn; };
-    b('#tGo', () => { setTool(st.tool); el.dataset.k = ''; renderTut(); }); b('#tNext', tutNext); b('#tSkip', tutNext);
+    b('#tGo', () => { U.tutOpen = false; setTool(st.tool); el.dataset.k = ''; renderTut(); }); b('#tNext', tutNext); b('#tSkip', tutNext);
+    b('#tMin', () => { U.tutOpen = false; U.tutSeen = S.tut; el.dataset.k = ''; renderTut(); });
     b('#tEnd', () => { S.tut = -1; try { localStorage.setItem('zk-tut', '1'); } catch (e) { } renderTut(); renderGuide(); });
   }
   const tgt = st.tool ? document.querySelector(`.tool[data-tool="${st.tool}"]`) : st.target ? document.querySelector(st.target) : null;
   if (tgt && !(st.tool && U.tool === st.tool)) { tgt.classList.add('tut-hl'); if (!U.tutScrolled) { U.tutScrolled = 1; tgt.scrollIntoView({ block: 'nearest', inline: 'center' }); } }
 }
-function tutNext() { S.tut++; U.tutScrolled = 0; if (S.tut >= TUT.length) { S.tut = -1; try { localStorage.setItem('zk-tut', '1'); } catch (e) { } } $('#tut').dataset.k = ''; renderTut(); renderGuide(); }
+function tutNext() { S.tut++; U.tutScrolled = 0; U.tutOpen = false; if (S.tut >= TUT.length) { S.tut = -1; try { localStorage.setItem('zk-tut', '1'); } catch (e) { } } $('#tut').dataset.k = ''; renderTut(); renderGuide(); }
 function tutCheck() { if (!tutOn()) return; const st = TUT[S.tut]; if (st.done && st.done()) { setStatus(`<b>できました！</b>　${esc(st.t.replace(/^[①-⑨]\s*/, ''))}`); tutNext(); } }
 
 /* ---------- 次にやること ---------- */
@@ -584,7 +590,7 @@ function boot(data) {
   const applyStyle = () => { $('#styleBtn').textContent = R.style === 'atlas' ? '地形図にする' : '道路地図にする'; if (S) buildTerrain(); R.forestVer = null; R.dirty = true; };
   try { R.style = localStorage.getItem('zk-style') || 'atlas'; } catch (e) { }
   $('#styleBtn').onclick = () => { R.style = R.style === 'atlas' ? 'topo' : 'atlas'; try { localStorage.setItem('zk-style', R.style); } catch (e) { } applyStyle(); }; applyStyle();
-  $('#menuBtn').onclick = menu; $('#sideBtn').onclick = () => $('#side').classList.toggle('open');
+  $('#menuBtn').onclick = menu; $('#sideBtn').onclick = () => $('#side').classList.toggle('open'); $('#sideClose').onclick = closeSide;
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && !U.evq.length && !$('#mBody').querySelector('[data-k]') && $('#mBody').querySelector('[data-close]')) closeModal(); });
   window.claude?.hot?.snapshot?.(() => S ? { save: serialize(), cam: R.cam, tool: U.tool, tab: U.tab, speed: U.speed } : {});
   if (data && data.save) { try { deserialize(data.save); afterLoad(); Object.assign(R.cam, data.cam || {}); clampCam(); U.tab = data.tab || 'ov'; renderTabs(); setSpeed(data.speed ?? 1); } catch (e) { data = null; } }

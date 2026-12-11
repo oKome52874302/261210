@@ -158,7 +158,7 @@ svg.spark{width:100%;height:90px;display:block}
   .tg{display:none}
   .tool{width:68px;flex:none;margin:0}
   #mapwrap{grid-row:3}
-  #side{position:fixed;left:0;right:0;bottom:0;height:62%;z-index:5;border:0;border-top:2px solid var(--ink);border-radius:16px 16px 0 0;transform:translateY(105%);transition:transform .25s;box-shadow:0 -8px 30px rgba(0,0,0,.2)}
+  #side{position:fixed;left:0;right:0;bottom:0;height:55%;z-index:5;border:0;border-top:2px solid var(--ink);border-radius:16px 16px 0 0;transform:translateY(105%);transition:transform .25s;box-shadow:0 -8px 30px rgba(0,0,0,.2)}
   #side.open{transform:none}
   #ovBar{bottom:12px;right:68px}
   #legend i{width:70px}
@@ -221,3 +221,26 @@ body.tutoring #toasts{top:auto;bottom:84px}
 .sign{display:block;width:100%;height:auto}
 .stbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .stbtns button{min-height:40px;font-size:14px}
+
+#tut.mini{display:flex;align-items:center;gap:10px;padding:4px 6px 4px 14px;width:auto;max-width:calc(100% - 24px)}
+#tut.mini[hidden]{display:none}
+#tut.mini b{font-size:15px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tut.mini .tp{flex:none}
+#tut.mini button{flex:none;min-height:40px;font-size:14px}
+.sheethead{display:none}
+@media(max-width:900px){
+  .sheethead{display:flex;align-items:center;justify-content:center;position:relative;min-height:44px}
+  .grip{width:44px;height:5px;border-radius:3px;background:var(--line)}
+  #sideClose{position:absolute;right:8px;top:4px;min-height:40px;font-size:14px}
+}
+@media(max-width:600px){
+  #ovBar{padding:4px 6px;gap:6px;left:8px;right:64px;bottom:8px;flex-wrap:nowrap}
+  #ovBar select{min-height:40px;font-size:14px;max-width:44%}
+  #ovBar button{min-height:40px;font-size:13px;padding:0 8px;white-space:nowrap}
+  #legend{font-size:11px;gap:4px;min-width:0;flex:1}
+  #legend span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60px}
+  #legend i{width:36px;flex:none}
+  #tut:not(.mini) p{font-size:13px;line-height:1.5;margin-bottom:8px}
+  #tut:not(.mini) b{font-size:15px}
+  #status{bottom:64px}
+}
