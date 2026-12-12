@@ -9,9 +9,9 @@ const yearOf = m => 2027 + Math.floor(m / 12);
 
 /* ---------- 初期化 ---------- */
 const DIFF = {
-  easy: { name: 'かんたん', funds: 1000000, dis: 0.35, go: false, water: 2500, grant: 1.3 },
-  normal: { name: 'ふつう', funds: 600000, dis: 1, go: true, water: 800, grant: 1 },
-  hard: { name: 'むずかしい', funds: 300000, dis: 1.3, go: true, water: 500, grant: 0.85 },
+  easy: { name: 'かんたん', funds: 1000000, dis: 0.35, go: false, water: 2500, grant: 1.3, cap: 1.1 },
+  normal: { name: 'ふつう', funds: 600000, dis: 1, go: true, water: 800, grant: 1, cap: 1 },
+  hard: { name: 'むずかしい', funds: 300000, dis: 1.3, go: true, water: 500, grant: 0.85, cap: 0.82 },
 };
 const DF = () => (S && DIFF[S.diff]) || DIFF.normal;
 function newState(seed, name, funds, diff) {
@@ -47,7 +47,7 @@ function placeStubs() {
 function initDerived() {
   D = { facAt: new Int32Array(N).fill(-1), comp: new Int32Array(N), mainComp: -1, accDist: new Uint8Array(N), accRoad: new Int32Array(N),
     cov: {}, lv: new Float32Array(N), price: new Float32Array(N), pol: new Float32Array(N), traffic: new Float32Array(N), cong: new Float32Array(N),
-    central: new Float32Array(N), popNear: new Float32Array(N), levProt: new Float32Array(N), distOut: new Float32Array(N).fill(1e9), distMkt: new Float32Array(N).fill(1e9),
+    central: new Float32Array(N), popNear: new Float32Array(N), levProt: new Float32Array(N), distOut: new Float32Array(N).fill(1e9), distOut0: new Float32Array(N).fill(1e9), distMkt: new Float32Array(N).fill(1e9),
     crop: new Uint8Array(N), dem: { r: 0, c: 0, o: 0, i: 0, a: 0 }, tot: { pop: 0, jobs: 0, jc: 0, jo: 0, ji: 0, ja: 0, jp: 0 },
     flow: { workers: 0, localFilled: 0, outCommute: 0, inCommute: 0, unemployed: 0, unempRate: 0, dayNight: 1 },
     railLinks: new Set(), util: {}, fin: null, avgCommute: 0, localShare: 0, fiscalIdx: 0, debtRatio: 0, dirtyNet: true, dirtyCov: true, ver: 0 };
@@ -159,14 +159,14 @@ function rebuildCoverage() {
 
 /* ---------- 集計 ---------- */
 function recomputeTotals() {
-  const t = { pop: 0, jobs: 0, jc: 0, jo: 0, ji: 0, ja: 0, jp: 0, roads: 0, aves: 0, bridges: 0, rails: 0, crossings: 0, zoned: 0, built: 0, empty: 0, emptyI: 0 };
+  const t = { pop: 0, popLow: 0, jobs: 0, jc: 0, jo: 0, ji: 0, ja: 0, jp: 0, roads: 0, aves: 0, bridges: 0, rails: 0, crossings: 0, zoned: 0, built: 0, empty: 0, emptyI: 0 };
   let asset = 0;
   for (let i = 0; i < N; i++) {
     if (S.road[i]) { if (S.road[i] === 2) t.aves++; else t.roads++; if (T.water[i]) t.bridges++; if (S.rail[i]) t.crossings++; }
     if (S.rail[i]) t.rails++;
     const z = S.zone[i]; if (!z) continue; t.zoned++;
     const l = S.lvl[i]; if (l) t.built++; else { t.empty++; if (z === 5) t.emptyI++; }
-    const dz = ZDEF[z]; t.pop += dz.pop[l]; const j = dz.jobs[l]; t.jobs += j;
+    const dz = ZDEF[z]; t.pop += dz.pop[l]; if (z === 1) t.popLow += dz.pop[l]; const j = dz.jobs[l]; t.jobs += j;
     if (z === 3) t.jc += j; else if (z === 4) t.jo += j; else if (z === 5) t.ji += j; else if (z === 6) t.ja += j; else t.jc += j;
     // 固定資産税の課税標準（万円）：土地＝地価×0.7（評価）×住宅用地特例、建物＝評価額の約5割
     const land = D.price[i] * 2500 / 10000 * 0.7 * (z === 1 ? 1 / 6 : z === 2 ? 1 / 3 : 1) * (l ? 1 : 0.5);
@@ -182,7 +182,7 @@ function recomputeTotals() {
   if (S.events.garbageDeal) u.wasteDem += 3000;
   u.waterShort = u.waterDem > u.water; u.waterRatio = u.waterDem > 0 ? Math.min(1, u.water / u.waterDem) : 1;
   u.untreated = Math.max(0, t.pop - u.sewer);
-  u.wasteShort = t.pop > 800 && u.wasteDem > u.waste; u.wasteRatio = u.wasteDem > 0 ? Math.min(1, u.waste / u.wasteDem) : 1;
+  u.wasteShort = t.pop > 2000 && u.wasteDem > u.waste; u.wasteSoon = !u.wasteShort && t.pop > 1200 && u.wasteDem * 1.6 > u.waste; u.wasteRatio = u.wasteDem > 0 ? Math.min(1, u.waste / u.wasteDem) : 1;
   D.util = u;
 }
 
@@ -224,10 +224,10 @@ function computeTraffic() {
   for (let i = 0; i < N; i++) { const r = D.accDist[i] <= 3 ? D.accRoad[i] : -1; if (r < 0 || seen[r]) continue; if (tileJobs(i) > 0 || (D.facAt[i] >= 0 && FDEF[S.facs[D.facAt[i]].t].jobs > 0)) { seen[r] = 1; js.push([r, 0]); } }
   const outs = []; for (const nb of S.neighbors) if (nb.conn) outs.push([nb.stub[0], 0]);
   for (const f of S.facs) if (f.t === 'port' && f.conn) { const r = nearestRoad(f); if (r >= 0) outs.push([r, 0]); }
-  const J = js.length ? dijkstra(js, pass, cost) : null, O = outs.length ? dijkstra(outs, pass, cost) : null;
+  const J = js.length ? dijkstra(js, pass, cost) : null, O = outs.length ? dijkstra(outs, pass, cost) : null, O0 = outs.length ? dijkstra(outs, pass, j => (S.road[j] === 2 ? 0.75 : 1) * (S.rail[j] ? 1.6 : 1)) : null;
   const ch = S.facs.find(f => f.t === 'cityhall'); const mk = [...outs]; if (ch) { const r = nearestRoad(ch); if (r >= 0) mk.push([r, 0]); }
   const M = mk.length ? dijkstra(mk, pass, () => 1) : null;
-  for (let i = 0; i < N; i++) { const r = D.accRoad[i]; D.distOut[i] = O && r >= 0 ? O.dist[r] + D.accDist[i] : 1e9; D.distMkt[i] = M && r >= 0 ? M.dist[r] + D.accDist[i] : 1e9; }
+  for (let i = 0; i < N; i++) { const r = D.accRoad[i]; D.distOut[i] = O && r >= 0 ? O.dist[r] + D.accDist[i] : 1e9; D.distOut0[i] = O0 && r >= 0 ? O0.dist[r] + D.accDist[i] : 1e9; D.distMkt[i] = M && r >= 0 ? M.dist[r] + D.accDist[i] : 1e9; }
   const fl = D.flow, fL = fl.workers > 0 ? fl.localFilled / fl.workers : 0, fO = fl.workers > 0 ? fl.outCommute / fl.workers : 0;
   let tw = 0, tt = 0; const outKm = Math.min(...S.neighbors.filter(n => n.conn).map(n => n.dist), 20);
   for (let i = 0; i < N; i++) {
@@ -248,7 +248,8 @@ function computeDemand() {
   const t = D.tot, pop = t.pop, workers = pop * 0.5, e = S.econ.index;
   const conn = S.neighbors.filter(n => n.conn);
   let outCap = 0, inLabor = 0;
-  for (const nb of conn) { const rb = D.railLinks.has(nb.id) ? 1.6 : 1; outCap += nb.jobs * 0.012 * rb * (14 / Math.max(6, nb.dist)) * 0.9 * e; inLabor += nb.pop * 0.5 * 0.012 * rb; }
+  for (const nb of S.neighbors) { const rl = D.railLinks.has(nb.id); if (!nb.conn && !rl) continue; const rb = nb.conn ? (rl ? 1.6 : 1) : 0.6; // 鉄道だけでつながった市町も通勤先になる
+    outCap += nb.jobs * 0.012 * rb * (14 / Math.max(6, nb.dist)) * 0.9 * e * DF().cap; inLabor += nb.pop * 0.5 * 0.012 * rb; }
   const localFilled = Math.min(workers, t.jobs), outCommute = Math.min(workers - localFilled, outCap), unemployed = Math.max(0, workers - localFilled - outCommute);
   const inCommute = Math.min(Math.max(0, t.jobs - localFilled), inLabor);
   D.flow = { workers, localFilled, outCommute, inCommute, unemployed, unempRate: workers > 0 ? unemployed / workers : 0, dayNight: pop > 0 ? (pop + inCommute - outCommute) / pop : 1, outCap, inLabor, vacant: Math.max(0, t.jobs - localFilled - inCommute) };
@@ -258,7 +259,8 @@ function computeDemand() {
   if (ok) {
     r = clamp((t.jobs + outCap - workers) / Math.max(150, workers * 0.25), -1, 1);
     if (conn.length) r += 0.12;
-    r -= (S.rates.res - 6) * 0.07 + (S.rates.prop - 1.4) * 0.15;
+    r -= (S.rates.res - 6) * 0.1 + (S.rates.prop - 1.4) * 0.22;
+    D.svc = (avgCovOverPop('school') + avgCovOverPop('hospital') + avgCovOverPop('police') + avgCovOverPop('fire') + avgCovOverPop('park')) / 5; r += D.svc * 0.25; // 公共サービスが整った街には人が集まる
     r += (S.approval - 50) / 250;
     if (D.avgCommute > 45) r -= (D.avgCommute - 45) / 60;
     if (D.util.waterShort) r = Math.min(r, -0.3);
@@ -274,12 +276,12 @@ function computeDemand() {
   let c = ok ? clamp((reqC - t.jc) / Math.max(12, t.jc * 0.3), -1, 1) - (S.rates.corp - 6) * 0.05 : 0;
   // 業務：中心地理論の需要閾値（人口1,500人）
   const edu = pop > 0 ? avgCovOverPop('school') : 0;
-  const reqO = pop < 1500 ? 0 : (pop * 0.05 * (0.5 + 0.5 * edu) + (D.railLinks.size ? pop * 0.02 : 0) + (pop > 20000 ? pop * 0.03 : 0)) * e;
+  const reqO = pop < 1500 ? 0 : (pop * 0.05 * (0.5 + 0.5 * edu) + (D.railLinks.size ? pop * 0.02 : 0) + pop * 0.03 * clamp((pop - 6000) / 14000, 0, 1)) * e;
   let o = ok ? clamp((reqO - t.jo) / Math.max(30, t.jo * 0.3), -1, 1) - (S.rates.corp - 6) * 0.08 : 0;
   // 工業：外部市場（基盤産業）
   const years = S.month / 12;
   let mkt = (conn.length ? 250 : 0) + conn.reduce((a, n) => a + n.jobs * 0.003, 0) + (S.facs.some(f => f.t === 'port' && f.conn) ? 1800 : 0) + (D.railLinks.size ? 200 : 0);
-  mkt *= e * (1 + years * 0.015); if (S.boost.factory) mkt += S.boost.factory;
+  mkt *= e * (1 + years * 0.03) * DF().cap; mkt += S.neighbors.filter(n => !n.conn && D.railLinks.has(n.id)).reduce((a, n) => a + n.jobs * 0.0015, 0); if (S.boost.factory) mkt += S.boost.factory;
   D.mktI = mkt;
   let i = ok ? clamp((mkt - t.ji) / Math.max(30, t.ji * 0.3), -1, 1) - (S.rates.corp - 6) * 0.1 : 0;
   // 農業
@@ -297,13 +299,28 @@ function targetLevel(z, i) {
   if (z === 2) return lv < 0.35 ? 1 : lv < 0.62 ? 2 : 3;
   if (z === 3) return D.popNear[i] < 0.8 ? 0 : 1 + (lv > 0.55 ? 1 : 0) + (lv > 0.85 ? 1 : 0);
   if (z === 4) return lv < 0.45 ? 0 : lv < 0.68 ? 1 : lv < 0.92 ? 2 : 3;
-  if (z === 5) { const sc = 1 - Math.min(1, D.distOut[i] / 160); let t = sc > 0.05 ? 1 + (sc > 0.55 ? 1 : 0) + (sc > 0.8 ? 1 : 0) : 0; if (lv > 0.9) t = Math.min(t, 1); return t; }
+  if (z === 5) { const d0 = D.distOut0[i], sc = 1 - Math.min(1, (d0 + 0.35 * Math.max(0, D.distOut[i] - d0)) / 160); let t = sc > 0.05 ? 1 + (sc > 0.55 ? 1 : 0) + (sc > 0.8 ? 1 : 0) : 0; if (lv > 0.9) t = Math.min(t, 1); return t; }
   if (z === 6) {
     const dm = D.distMkt[i], profit = T.fert[i] * 1.1 - 0.2 - Math.min(1, dm / 160) * 0.5 - floodEff(i) * 0.1;
     D.crop[i] = dm < 25 ? 0 : dm < 60 ? 1 : 2;
     let t = profit > 0 ? 1 + (profit > 0.25 ? 1 : 0) + (profit > 0.5 ? 1 : 0) : 0; if (lv > 0.75) t = Math.min(t, 1); return t;
   }
   return 0;
+}
+// 区画が建たない（育たない）理由。調べる画面と警告で使う
+function whyNot(i) {
+  const z = S.zone[i]; if (!z) return ''; const l = S.lvl[i], k = zKey(z);
+  if (!hasHall()) return '役場がない';
+  if (D.accDist[i] > (z === 6 ? 5 : 3)) return '道路から遠い';
+  if (D.util.waterShort && z <= 5) return '水不足';
+  const tg = targetLevel(z, i); if (l < tg && D.dem[k] <= 0.02) return '需要がない';
+  if (l < tg) return '';
+  if (z === 3 && D.popNear[i] < 0.8) return '周りに住む人がいない';
+  if (z === 4) return '地価が低い（業務地は地価の高い中心部向き）';
+  if (z === 5) { if (D.distOut0[i] > 1e8) return '隣町・港へ道路が通じていない'; if (D.distOut[i] - D.distOut0[i] > 40) return '外への道が渋滞'; if (D.distOut0[i] > 140) return '外への出口から遠い'; if (D.lv[i] > 0.9) return '地価が高すぎる'; }
+  if (z === 6) return '市場から遠い・土がやせている';
+  if (l > 0) return '地価が上がれば大きくなる';
+  return '';
 }
 function grow() {
   const ch = hasHall(), u = D.util;
@@ -313,7 +330,7 @@ function grow() {
     const l = S.lvl[i], k = zKey(z), dem = D.dem[k];
     let tgt = (ch && D.accDist[i] <= (z === 6 ? 5 : 3)) ? targetLevel(z, i) : 0;
     if (u.waterShort && z <= 5) tgt = Math.min(tgt, l);
-    if (l < tgt && dem > 0.02) { if (rnd() < 0.05 + 0.3 * dem) { if (!S.lvl[i]) { S.born[i] = S.month || 1; ensureTown(i); } S.lvl[i]++; S.cleared[i] = 1; built++; } }
+    if (l < tgt && dem > 0.02) { if (rnd() < (0.05 + 0.3 * dem) * (S.month < 36 ? 0.5 : 1)) { if (!S.lvl[i]) { S.born[i] = S.month || 1; ensureTown(i); } S.lvl[i]++; S.cleared[i] = 1; built++; } }
     else if (l > tgt) { if (rnd() < 0.06) S.lvl[i]--; }
     else if (l > 0 && dem < -0.35) { if (rnd() < 0.04 * -dem) S.lvl[i]--; }
     if (l > 0 && u.waterShort && z <= 5 && rnd() < 0.02 * (1 - u.waterRatio)) S.lvl[i]--;
@@ -327,13 +344,13 @@ function standardTax() { const t = D.tot; return t.pop * 0.3 + D.asset * 0.014 /
 function monthlyFinance() {
   const t = D.tot, e = S.econ.index, f = D.flow, u = D.util;
   const rev = {
-    res: t.pop * 0.3 * (S.rates.res / 6) * (0.8 + 0.2 * e) * (1 - f.unempRate * 0.6),
+    res: (t.pop + (t.popLow || 0) * 0.5) * 0.3 * (S.rates.res / 6) * (0.8 + 0.2 * e) * (1 - f.unempRate * 0.6),
     prop: D.asset * (S.rates.prop / 100) / 12,
     corp: (t.jc + t.jo + t.ji) * 0.1 * (S.rates.corp / 6) * e,
     fee: Math.min(u.waterDem, u.water) * 0.01,
     power: S.facs.reduce((a, x) => a + (FDEF[x.t].power && x.conn ? FDEF[x.t].power : 0), 0),
     grant: S.grant / 12,
-    other: S.events.garbageDeal ? 330 : 0,
+    other: S.events.garbageDeal ? 3300 : 0,
     fare: 0,
   };
   // 停留所の周り4マスの住民・従業者を、そのマスを通る路線の数で分け合う（同じ道に何本引いても客は増えない）
@@ -386,12 +403,16 @@ function updateApproval() {
   let s = 55;
   s += avgCovOverPop('school') * 8 + avgCovOverPop('hospital') * 8 + avgCovOverPop('police') * 5 + avgCovOverPop('fire') * 5 + avgCovOverPop('park') * 6;
   s -= D.flow.unempRate * 120;
-  s -= (S.rates.res - 6) * 4 + (S.rates.prop - 1.4) * 12;
+  // 税への不満は過去2年ほどの平均で効く（最後だけ減税しても、すぐには支持は戻らない）
+  const tp = (S.rates.res - 6) * 6 + (S.rates.prop - 1.4) * 18; S.taxMem = (S.taxMem ?? tp) + (tp - (S.taxMem ?? tp)) / 24; s -= Math.max(S.taxMem, tp * 0.5);
+  s += (t.popLow || 0) / Math.max(1, t.pop) * 8; // 戸建てのゆとりある住環境
+  if (D.util.untreated > 2000) s -= Math.min(6, D.util.untreated / 4000); // 生活排水が川や海を汚す
   s -= Math.max(0, D.avgCommute - 35) * 0.5 + (D.avgCong > 0.9 ? 6 : 0);
   let pp = 0; for (let i = 0; i < N; i++) { const q = tilePop(i); if (q) pp += q * D.pol[i]; } s -= pp / Math.max(1, t.pop) * 40;
-  if (D.util.wasteShort) s -= 15 * (1 - D.util.wasteRatio) + 5;
-  if (D.util.waterShort) s -= 15;
+  if (D.util.wasteShort) s -= 4 + 20 * (1 - D.util.wasteRatio);
+  if (D.util.waterShort) s -= 4 + 18 * (1 - D.util.waterRatio);
   S.approval = clamp(S.approval + (clamp(s, 0, 100) - S.approval) * 0.15, 0, 100);
+  (S.apHist = S.apHist || []).push(Math.round(S.approval)); if (S.apHist.length > 12) S.apHist.shift();
 }
 function updateNeighbors(yearly) {
   const pop = D.tot.pop, u = D.util;
@@ -402,6 +423,7 @@ function updateNeighbors(yearly) {
     if (nb.stub) { const p = D.pol[nb.stub[0]]; if (p > 0.25) d -= p * 0.3; }
     if (nb.conn) d += 0.03;
     nb.rel = clamp(nb.rel + d, 0, 100);
+    if (nb.rel < 15) for (const a of AGREEMENTS) if (S.agree[a.id] && a.partner === nb.id) { S.agree[a.id] = false; HOOK.toast(`${nb.name}が「${a.name}」を打ち切った`, '関係が悪くなりすぎました。下水処理場や汚染の対策で関係を戻しましょう。'); chron(`${nb.name}との「${a.name}」が解消`); }
     if (yearly) { nb.pop = Math.round(nb.pop * (1 + nb.growth)); nb.jobs = Math.round(nb.jobs * (1 + nb.growth)); }
     if (nb.justConn) { nb.justConn = false; HOOK.toast(`${nb.name}と道路でつながった`, '通勤・買い物・物流の行き来が始まります。'); HOOK.tip(nb.id === 'togo' ? 'straw' : 'unemp'); }
   }
@@ -448,7 +470,7 @@ function neighborEvents() {
       choices: [{ t: '補助金10億円を出す（成功率75%）', fx: () => { S.funds -= 100000; if (rnd() < 0.75) { S.boost.factory = 500; HOOK.toast('工場の誘致に成功', '工業需要が大きく伸びます。'); } else { togo.jobs += 500; HOOK.toast('工場は東郷市に決まった', '補助金は返ってきません…'); } } },
         { t: '補助金なしで交渉（成功率25%）', fx: () => { if (rnd() < 0.25) { S.boost.factory = 500; HOOK.toast('工場の誘致に成功', '工業需要が大きく伸びます。'); } else togo.jobs += 500; } }, { t: '見送る' }] }); }
   if (!ev.garbage && y >= 3 && hongo.rel >= 45 && S.facs.some(f => f.t === 'garbage' && f.conn) && rnd() < 0.05) { ev.garbage = 1;
-    HOOK.event({ title: '本郷村からごみ処理の受託依頼', body: '本郷村が自前の清掃工場を閉じ、ごみ処理（約3,000人分）を有償で受託してほしいと申し入れてきました。年4億円の収入になりますが、処理能力を使います。', tip: 'wide',
+    HOOK.event({ title: '本郷村からごみ処理の受託依頼', body: '本郷村が自前の清掃工場を閉じ、ごみ処理（約3,000人分）を有償で受託してほしいと申し入れてきました。年約4億円（月330万円）の収入になりますが、処理能力を使います。', tip: 'wide',
       choices: [{ t: '受託する', fx: () => { ev.garbageDeal = 1; hongo.rel += 15; } }, { t: '断る', fx: () => { hongo.rel -= 5; } }] }); }
   if (y >= 2 && rnd() < 0.006) { const up = rnd() < 0.5; S.econ.shock = (S.econ.shock || 0) + (up ? 0.12 : -0.15);
     HOOK.toast(up ? '景気が上向いている' : '景気後退の兆し', up ? '企業の業績が改善し、税収と工業需要が伸びます。' : '工業需要と法人課税の税収が落ち込みます。'); }
@@ -460,7 +482,7 @@ function checkMissions() {
     hall: hasHall(), link: S.neighbors.some(n => n.conn), p500: t.pop >= 500, water: S.facs.some(f => (f.t === 'well' || f.t === 'waterworks') && f.conn) || !!S.agree.water,
     school: S.facs.some(f => f.t === 'school' && f.conn), p2000: t.pop >= 2000, agree: Object.values(S.agree).some(Boolean), local: t.pop > 300 && D.localShare >= 0.5,
     p5000: t.pop >= 5000, black: S.streak >= 12, rail: D.railLinks.size > 0, daynight: t.pop >= 3000 && D.flow.dayNight >= 1, p10000: t.pop >= 10000,
-    fin: t.pop >= 5000 && D.fiscalIdx >= 0.8, p30000: t.pop >= 30000, p50000: t.pop >= 50000,
+    fin: t.pop >= 5000 && D.fiscalIdx >= 0.8, p30000: t.pop >= 30000, p40000: t.pop >= 40000,
   };
   for (const m of MISSIONS) if (!S.missions[m.id] && chk[m.id]) { S.missions[m.id] = S.month + 1; S.funds += m.r; HOOK.toast('達成: ' + m.t, m.r ? `国・県の補助金 ${fmtMoney(m.r)} を受け取った` : 'つぎの目標へ'); }
 }
@@ -479,6 +501,7 @@ function tick() {
     for (const m of [1000, 3000, 5000, 10000, 20000, 30000, 50000, 100000]) if (ys.pop < m && D.tot.pop >= m) chron(`人口が${m.toLocaleString()}人を突破`);
     HOOK.year && HOOK.year(yearOf(S.month - 1), D.tot.pop - ys.pop, S.funds - ys.funds); S.yearStart = { pop: D.tot.pop, funds: S.funds }; }
   if (S.month === 1) annualGrant();
+  if (D.util.wasteSoon && !S.events.warnGomi) { S.events.warnGomi = 1; HOOK.toast('もうすぐごみが処理しきれなくなります', '人口2,000人を超えると、ごみ処理が足りないと支持率と地価が下がります。清掃工場か、潮見市との広域ごみ処理の協定を準備しましょう。'); }
   checkMissions(); tipTriggers();
   S.hist.push({ m: S.month, pop: D.tot.pop, net: Math.round(D.fin.net), funds: Math.round(S.funds), jobs: D.tot.jobs }); if (S.hist.length > 600) S.hist.shift();
   if (S.approval < 20 && D.tot.pop > 500) { S.lowAp++; if (S.lowAp === 6) HOOK.tip('recall'); if (S.lowAp >= 12) { S.lowAp = 0; S.recalls = (S.recalls || 0) + 1; S.approval = 45; chron('リコールが成立し、首長が交代');
@@ -677,9 +700,10 @@ function deserialize(o) {
   if (!o.towns) { for (const f of S.facs) ensureTown(f.y * W + f.x); for (let i = 0; i < N; i++) if (S.lvl[i]) ensureTown(i); }
 }
 const RECALL_PENALTY = 3000; const fmtN0 = v => Math.round(v).toLocaleString();
+function apAvg() { const h = S.apHist || []; return h.length ? h.reduce((a, b) => a + b, 0) / h.length : S.approval; }
 function score() { const t = D.tot; const ms = MISSIONS.filter(m => S.missions[m.id]).length;
   // 資金は「資金−地方債残高」で数える（借金して貯めても点は増えない）
-  const parts = { pop: t.pop, jobs: Math.round(t.jobs * 0.5), ap: Math.round(S.approval * 50), ms: ms * 1000, money: Math.round(Math.max(0, S.funds - debtTotal()) / 100), recall: -(S.recalls || 0) * RECALL_PENALTY };
+  const parts = { pop: t.pop, jobs: Math.round(t.jobs * 0.5), ap: Math.round(apAvg() * 50), ms: ms * 1000, money: Math.round(Math.max(0, S.funds - debtTotal()) / 200), recall: -(S.recalls || 0) * RECALL_PENALTY };
   return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts, ms }; }
 function fmtMoney(v) { const s = v < 0 ? '−' : ''; v = Math.abs(v); if (v >= 10000) return s + (v / 10000).toFixed(v >= 100000 ? 0 : 1) + '億円'; return s + Math.round(v).toLocaleString() + '万円'; }
 if (typeof module !== 'undefined') module.exports = {};

@@ -273,6 +273,9 @@ function warnings() {
   const un = S.facs.filter(f => !f.conn || (f.t === 'station' && !f.active)); if (un.length) w.push([`機能していない施設が ${un.length} か所`, '地図で点線の枠の施設です。主要な道路網から2マス以内に道路が必要です（駅は線路で他の駅か隣町に通じていること）。']);
   if (D.flow.unempRate > 0.08 && t.pop > 200) w.push([`失業率 ${pct(D.flow.unempRate)}`, '働く場所が足りません。工業・商業を増やすか、隣町への通勤路を整えましょう。']);
   if (S.funds < 0) w.push(['資金不足', '一時借入金に月0.2%の利子がかかっています。起債・増税・支出の見直しを。']);
+  { const c = {}; for (let i = 0; i < N; i++) { const z = S.zone[i]; if (!z || S.lvl[i] || D.dem[zKey(z)] < 0.3) continue; const r = whyNot(i); if (r && r !== '需要がない' && r !== '役場がない') { const k = ZDEF[z].short + '：' + r; c[k] = (c[k] || 0) + 1; } }
+    const top = Object.entries(c).filter(e => e[1] >= 4).sort((a, b) => b[1] - a[1]).slice(0, 2);
+    for (const [k, n] of top) w.push([`需要はあるのに建たない区画 ${n}マス`, k + '。「調べる」で区画をタップすると理由が出ます。' + (/渋滞/.test(k) ? '隣町への道を幹線道路にするか、別ルートを作りましょう。' : '')]); }
   if (D.avgCong > 0.9) w.push(['渋滞がひどい', '「交通量」表示で赤い道路を探し、幹線道路への格上げや迂回路、駅の整備を。']);
   return w;
 }
@@ -303,8 +306,9 @@ function inspectHtml(i) {
   }
   if (z && l) { const p = ZDEF[z].pop[l], j = ZDEF[z].jobs[l]; rows.push(['人口・雇用', `${p}人・${j}人`]); }
   if (z && z !== 6) rows.push(['目標レベル', `${targetLevel(z, i)}（地価・需要で変化）`]);
+  if (z) { const why = whyNot(i); if (why) rows.push([l ? '大きくならない理由' : '建たない理由', esc(why)]); }
   if (z === 6) rows.push(['作物', ['園芸（野菜）', '稲作', '牧草・酪農'][D.crop[i]] + `（市場まで道路${D.distMkt[i] < 1e8 ? Math.round(D.distMkt[i] * 50) + 'm' : '不通'}）`]);
-  if (z === 5) rows.push(['出口まで', D.distOut[i] < 1e8 ? Math.round(D.distOut[i] * 0.05 * 10) / 10 + 'km（ウェーバー）' : '不通']);
+  if (z === 5) rows.push(['出口まで', D.distOut[i] < 1e8 ? Math.round(D.distOut0[i] * 0.05 * 10) / 10 + 'km' + (D.distOut[i] - D.distOut0[i] > 20 ? '（渋滞で実際は ' + Math.round(D.distOut[i] * 0.05 * 10) / 10 + 'km相当）' : '') + '（ウェーバー）' : '不通']);
   if (S.road[i]) rows.push(['交通量', `${fmtN(D.traffic[i])}台/朝・混雑度 ${pct(D.cong[i])}`]);
   return `<div class="insp"><h4>${esc(title)}</h4><dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></div>`;
 }
@@ -380,7 +384,7 @@ function resultText() { const sc = score(), t = D.tot;
   return `ゼロからの街【${S.name}】地形番号 ${S.seed}・${DF().name}\n${yearOf(S.month)}年${S.month % 12 + 1}月時点\n人口 ${fmtN(t.pop)}人／雇用 ${fmtN(t.jobs)}人／資金 ${fmtMoney(S.funds)}（地方債 ${fmtMoney(debtTotal())}）／支持率 ${Math.round(S.approval)}%\n目標達成 ${sc.ms}/${MISSIONS.length}\n総合点 ${fmtN(sc.total)}点`; }
 function panelMissions() {
   const done = MISSIONS.filter(m => S.missions[m.id]).length; const sc = score();
-  return `<h3>総合点</h3><div class="stat" style="margin-bottom:8px"><b class="num" style="font-size:28px">${fmtN(sc.total)}点</b><small>人口 ${fmtN(sc.parts.pop)}＋雇用×0.5 ${fmtN(sc.parts.jobs)}＋支持率×50 ${fmtN(sc.parts.ap)}＋目標×1,000 ${fmtN(sc.parts.ms)}＋（資金−地方債）÷100 ${fmtN(sc.parts.money)}${sc.parts.recall ? `　リコール ${fmtN(sc.parts.recall)}` : ''}</small><small>地形番号 ${S.seed}・${esc(DF().name)}（同じ番号・難易度で友達と勝負できます）</small></div>
+  return `<h3>総合点</h3><div class="stat" style="margin-bottom:8px"><b class="num" style="font-size:28px">${fmtN(sc.total)}点</b><small>人口 ${fmtN(sc.parts.pop)}＋雇用×0.5 ${fmtN(sc.parts.jobs)}＋支持率（直近12か月平均）×50 ${fmtN(sc.parts.ap)}＋目標×1,000 ${fmtN(sc.parts.ms)}＋（資金−地方債）÷200 ${fmtN(sc.parts.money)}${sc.parts.recall ? `　リコール ${fmtN(sc.parts.recall)}` : ''}</small><small>地形番号 ${S.seed}・${esc(DF().name)}（同じ番号・難易度で友達と勝負できます）</small></div>
   <div class="row"><button id="copyRes" class="primary">結果をコピー</button></div><pre id="resTxt" hidden style="white-space:pre-wrap;font-size:13px;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px"></pre>
   <h3>目標 ${done} ／ ${MISSIONS.length}</h3><ul class="ms">${MISSIONS.map(m => { const d = S.missions[m.id]; return `<li class="${d ? 'done' : ''}"><span class="ck">${d ? '✓' : ''}</span><span>${esc(m.t)}</span><small>${d ? `${yearOf(d - 1)}年` : m.r ? '補助 ' + fmtMoney(m.r) : ''}</small></li>`; }).join('')}</ul>
   <h3>まちの年表</h3>${(S.chron || []).length ? `<ol class="chron">${S.chron.slice().reverse().map(c => `<li><span class="num">${yearOf(c.m)}年${c.m % 12 + 1}月</span>${esc(chronText(c))}</li>`).join('')}</ol>` : '<p class="locked">まだ出来事がありません。</p>'}
