@@ -377,13 +377,13 @@ function panelNeighbors() {
   return h;
 }
 function resultText() { const sc = score(), t = D.tot;
-  return `ゼロからの街【${S.name}】地形番号 ${S.seed}・${DF().name}\n${yearOf(S.month)}年${S.month % 12 + 1}月時点\n人口 ${fmtN(t.pop)}人／雇用 ${fmtN(t.jobs)}人／資金 ${fmtMoney(S.funds)}／支持率 ${Math.round(S.approval)}%\n目標達成 ${sc.ms}/${MISSIONS.length}\n総合点 ${fmtN(sc.total)}点`; }
+  return `ゼロからの街【${S.name}】地形番号 ${S.seed}・${DF().name}\n${yearOf(S.month)}年${S.month % 12 + 1}月時点\n人口 ${fmtN(t.pop)}人／雇用 ${fmtN(t.jobs)}人／資金 ${fmtMoney(S.funds)}（地方債 ${fmtMoney(debtTotal())}）／支持率 ${Math.round(S.approval)}%\n目標達成 ${sc.ms}/${MISSIONS.length}\n総合点 ${fmtN(sc.total)}点`; }
 function panelMissions() {
   const done = MISSIONS.filter(m => S.missions[m.id]).length; const sc = score();
-  return `<h3>総合点</h3><div class="stat" style="margin-bottom:8px"><b class="num" style="font-size:28px">${fmtN(sc.total)}点</b><small>人口 ${fmtN(sc.parts.pop)}＋雇用×0.5 ${fmtN(sc.parts.jobs)}＋支持率×50 ${fmtN(sc.parts.ap)}＋目標×1,000 ${fmtN(sc.parts.ms)}＋資金 ${fmtN(sc.parts.money)}</small><small>地形番号 ${S.seed}・${esc(DF().name)}（同じ番号・難易度で友達と勝負できます）</small></div>
+  return `<h3>総合点</h3><div class="stat" style="margin-bottom:8px"><b class="num" style="font-size:28px">${fmtN(sc.total)}点</b><small>人口 ${fmtN(sc.parts.pop)}＋雇用×0.5 ${fmtN(sc.parts.jobs)}＋支持率×50 ${fmtN(sc.parts.ap)}＋目標×1,000 ${fmtN(sc.parts.ms)}＋（資金−地方債）÷100 ${fmtN(sc.parts.money)}${sc.parts.recall ? `　リコール ${fmtN(sc.parts.recall)}` : ''}</small><small>地形番号 ${S.seed}・${esc(DF().name)}（同じ番号・難易度で友達と勝負できます）</small></div>
   <div class="row"><button id="copyRes" class="primary">結果をコピー</button></div><pre id="resTxt" hidden style="white-space:pre-wrap;font-size:13px;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px"></pre>
   <h3>目標 ${done} ／ ${MISSIONS.length}</h3><ul class="ms">${MISSIONS.map(m => { const d = S.missions[m.id]; return `<li class="${d ? 'done' : ''}"><span class="ck">${d ? '✓' : ''}</span><span>${esc(m.t)}</span><small>${d ? `${yearOf(d - 1)}年` : m.r ? '補助 ' + fmtMoney(m.r) : ''}</small></li>`; }).join('')}</ul>
-  <h3>まちの年表</h3>${(S.chron || []).length ? `<ol class="chron">${S.chron.slice().reverse().map(c => `<li><span class="num">${yearOf(c.m)}年${c.m % 12 + 1}月</span>${esc(c.t)}</li>`).join('')}</ol>` : '<p class="locked">まだ出来事がありません。</p>'}
+  <h3>まちの年表</h3>${(S.chron || []).length ? `<ol class="chron">${S.chron.slice().reverse().map(c => `<li><span class="num">${yearOf(c.m)}年${c.m % 12 + 1}月</span>${esc(chronText(c))}</li>`).join('')}</ol>` : '<p class="locked">まだ出来事がありません。</p>'}
   <h3>遊び方のヒント</h3><ol class="help"><li>標高・浸水リスク表示で、平らで水につかりにくい場所を探して役場を建てる。</li><li>役場から地図の端の隣町まで道路をつなぐ。東郷市は大きな通勤先。</li><li>道路沿い（3マス以内）に住宅地を指定。水が足りなければ井戸を。</li><li>人が増えたら商業・工業・学校。需要メーターを見ながら。</li><li>財政タブと近隣タブで、税・借金・広域連携を調整。</li></ol>`;
 }
 function panelTips() {

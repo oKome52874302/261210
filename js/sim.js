@@ -336,9 +336,12 @@ function monthlyFinance() {
     other: S.events.garbageDeal ? 330 : 0,
     fare: 0,
   };
-  let busCost = 0; for (const r of S.bus || []) { let c = 0; const seen = new Set();
-    for (const st of r.stops) { const cx = st % W, cy = (st / W) | 0; for (let y = cy - 4; y <= cy + 4; y++) for (let x = cx - 4; x <= cx + 4; x++) { if (x < 0 || y < 0 || x >= W || y >= H) continue; const i = y * W + x; if (seen.has(i) || Math.hypot(x - cx, y - cy) > 4) continue; seen.add(i); const z = S.zone[i], l = S.lvl[i]; if (z && l) c += ZDEF[z].pop[l] + ZDEF[z].jobs[l] * 0.5; } }
-    r.riders = Math.round(c * 0.08 * (r.stops.length >= 3 ? 1 : 0.6)); r.fare = r.riders * 0.55; r.cost = 120 + r.path.length * 5; rev.fare += r.fare; busCost += r.cost; }
+  // 停留所の周り4マスの住民・従業者を、そのマスを通る路線の数で分け合う（同じ道に何本引いても客は増えない）
+  const catchOf = r => { const seen = new Set(); for (const st of r.stops) { const cx = st % W, cy = (st / W) | 0; for (let y = cy - 4; y <= cy + 4; y++) for (let x = cx - 4; x <= cx + 4; x++) { if (x < 0 || y < 0 || x >= W || y >= H) continue; if (Math.hypot(x - cx, y - cy) <= 4) seen.add(y * W + x); } } return seen; };
+  const cts = (S.bus || []).map(catchOf), share = new Map(); for (const c of cts) for (const i of c) share.set(i, (share.get(i) || 0) + 1);
+  let busCost = 0; (S.bus || []).forEach((r, k) => { let c = 0;
+    for (const i of cts[k]) { const z = S.zone[i], l = S.lvl[i]; if (z && l) c += (ZDEF[z].pop[l] + ZDEF[z].jobs[l] * 0.5) / share.get(i); }
+    r.riders = Math.round(c * 0.08 * (r.stops.length >= 3 ? 1 : 0.6)); r.fare = r.riders * 0.55; r.cost = 120 + r.path.length * 5; rev.fare += r.fare; busCost += r.cost; });
   let fac = 0; for (const x of S.facs) fac += FDEF[x.t].up;
   let bond = 0; for (const b of S.bonds) bond += bondPayment(b);
   let agr = 0; for (const a of AGREEMENTS) if (S.agree[a.id]) agr += a.fee + a.feePerPop * t.pop + (a.id === 'water' ? Math.max(0, Math.min(20000, u.waterDem - (u.water - 20000))) * 0.008 : 0);
@@ -364,10 +367,15 @@ function annualGrant() {
   D.fiscalIdx = need > 0 ? inc / need : 0;
   S.grant = Math.max(0, need - inc) * 0.92 * DF().grant; S.fiscalIdx = D.fiscalIdx;
 }
+function debtRatioWith(extra) { // 起債したら実質公債費比率がいくつになるか（標準財政規模は最低12億円とみなす）
+  const stdRev = Math.max(120000, standardTax() * 12 + S.grant); let pay = 0; for (const b of S.bonds) pay += bondPayment(b); if (extra) pay += bondPayment(extra);
+  return pay * 12 / stdRev * 100;
+}
+function debtTotal() { return S.bonds.reduce((a, b) => a + b.principal, 0); }
 function issueBond(amount) {
-  if (D.debtRatio >= 25) return '実質公債費比率が25%以上のため、これ以上起債できません（早期健全化基準）。';
-  const rate = 0.008 + Math.max(0, D.debtRatio - 10) * 0.0005;
-  S.bonds.push({ principal: amount, rate, term: 120 }); S.funds += amount; HOOK.tip('bond');
+  const rate = 0.008 + Math.max(0, D.debtRatio - 10) * 0.0005, nb = { principal: amount, rate, term: 120 }, after = debtRatioWith(nb);
+  if (after >= 25) return `起債すると実質公債費比率が${after.toFixed(1)}%になり、25%（早期健全化基準）を超えるため起債できません。税収を増やすか返済を進めましょう。`;
+  S.bonds.push(nb); S.funds += amount; D.debtRatio = after; HOOK.tip('bond');
   return null;
 }
 function repayBond() { if (!S.bonds.length) return '地方債の残高はありません。'; const b = S.bonds[0]; if (S.funds < b.principal) return '繰上償還する資金が足りません。'; S.funds -= b.principal; S.bonds.shift(); return null; }
@@ -473,7 +481,9 @@ function tick() {
   if (S.month === 1) annualGrant();
   checkMissions(); tipTriggers();
   S.hist.push({ m: S.month, pop: D.tot.pop, net: Math.round(D.fin.net), funds: Math.round(S.funds), jobs: D.tot.jobs }); if (S.hist.length > 600) S.hist.shift();
-  if (S.approval < 20 && D.tot.pop > 500) { S.lowAp++; if (S.lowAp === 6) HOOK.tip('recall'); if (S.lowAp >= 12 && DF().go) HOOK.gameover('リコール成立', '支持率20%未満が1年続き、住民投票で解職が決まりました。'); } else S.lowAp = 0;
+  if (S.approval < 20 && D.tot.pop > 500) { S.lowAp++; if (S.lowAp === 6) HOOK.tip('recall'); if (S.lowAp >= 12) { S.lowAp = 0; S.recalls = (S.recalls || 0) + 1; S.approval = 45; chron('リコールが成立し、首長が交代');
+    const msg = `支持率20%未満が1年続き、住民投票で解職が決まりました。新しい首長のもとで支持率は45%から再スタートしますが、総合点から${fmtN0(RECALL_PENALTY)}点が引かれます（${S.recalls}回目）。`;
+    if (DF().go) HOOK.gameover('リコール成立', msg); else HOOK.toast('リコール成立', msg); } } else S.lowAp = 0;
   if (S.funds < -300000 && !S.events.saisei && DF().go) { S.events.saisei = 1; HOOK.gameover('財政再生団体に', '資金不足が30億円を超え、国の管理下で財政再建を進めることになりました。続けて遊ぶこともできます。'); }
   D.ver++;
 }
@@ -612,8 +622,8 @@ function placeFac(type, x, y) {
   const c = checkFac(type, x, y); if (!c.ok) return c.why; if (c.cost > S.funds) return '資金が足りません。';
   S.funds -= c.cost; const d = FDEF[type];
   for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) { const i = yy * W + xx; S.zone[i] = 0; S.lvl[i] = 0; S.cleared[i] = 1; }
-  S.facs.push({ t: type, x, y, id: S.fid++ }); ensureTown(y * W + x);
-  if (['cityhall', 'station', 'hospital', 'port', 'bigpark', 'michinoeki', 'thermal'].includes(type) || (type === 'school' && !S.facs.some(f => f.t === 'school' && f !== S.facs[S.facs.length - 1]))) chron(`${facName(S.facs[S.facs.length - 1])}が開設`); rebuildFacAt(); D.dirtyNet = true; D.dirtyCov = true; D.ver++;
+  S.facs.push({ t: type, x, y, id: S.fid++ }); if (type === 'cityhall' || !S.towns || !S.towns.length) ensureTown(y * W + x);
+  if (['cityhall', 'station', 'hospital', 'port', 'bigpark', 'michinoeki', 'thermal'].includes(type) || (type === 'school' && !S.facs.some(f => f.t === 'school' && f !== S.facs[S.facs.length - 1]))) chron('{f}が開設', { f: S.facs[S.facs.length - 1].id }); rebuildFacAt(); D.dirtyNet = true; D.dirtyCov = true; D.ver++;
   const tipMap = { cityhall: 'start', park: 'parks', bigpark: 'parks', station: 'tod', thermal: 'dengen', solar: 'dengen', port: 'coast', michinoeki: 'michinoeki', sewage: 'watersheds', waterworks: 'watersheds', fire: 'fire' };
   if (tipMap[type]) HOOK.tip(tipMap[type]);
   if (T.flood[y * W + x] > 0.4) HOOK.tip('floodplain');
@@ -630,7 +640,9 @@ function planBus(x0, y0, x1, y1) {
   if (prev[b] === -2) return fail('始点と終点が道路でつながっていません。');
   const path = []; for (let i = b; i !== -1; i = prev[i]) path.push(i); path.reverse();
   if (path.length < 6) return fail('路線が短すぎます（6マス以上）。');
-  const stops = []; for (let k = 0; k < path.length; k += 5) stops.push(path[k]); if (stops[stops.length - 1] !== path[path.length - 1]) { if (path.length - 1 - path.indexOf(stops[stops.length - 1]) < 3) stops.pop(); stops.push(path[path.length - 1]); }
+  const okStop = i => !T.water[i] && !S.rail[i], stops = []; // 橋の上・踏切には停留所を置かない
+  for (let k = 0; k < path.length; k += 5) { let j = k; while (j < path.length && j < k + 4 && !okStop(path[j])) j++; if (j < path.length && okStop(path[j]) && stops[stops.length - 1] !== path[j]) stops.push(path[j]); }
+  const last = path[path.length - 1]; if (stops[stops.length - 1] !== last) { if (stops.length > 1 && path.length - 1 - path.indexOf(stops[stops.length - 1]) < 3) stops.pop(); stops.push(last); }
   return { cells: path.map(i => [i % W, (i / W) | 0, true]), path, stops, ok: true, cost: 5000, bus: true };
 }
 function applyBus(plan) {
@@ -638,7 +650,10 @@ function applyBus(plan) {
   S.funds -= plan.cost; const no = (S.bus.reduce((m, r) => Math.max(m, r.no), 0) || 0) + 1;
   S.bus.push({ no, path: plan.path, stops: plan.stops, riders: 0 }); D.dirtyCov = true; D.ver++; HOOK.tip('bus'); chron(`バス${no}系統が開業`); return null;
 }
-function chron(t) { if (!S.chron) S.chron = []; S.chron.push({ m: S.month, t }); if (S.chron.length > 80) S.chron.shift(); }
+function chron(t, ref) { if (!S.chron) S.chron = []; S.chron.push({ m: S.month, t, ...(ref || {}) }); if (S.chron.length > 300) S.chron.splice(1, 1); }
+function chronText(c) { // 名前は表示する時点のものを使う（後から町名が変わっても食い違わない）
+  let t = c.t; if (c.f) { const f = S.facs.find(g => g.id === c.f); t = t.replace('{f}', f ? facName(f) : (c.fn || FDEF[c.ft] && FDEF[c.ft].name || '施設')); }
+  if (c.tw) { const tw = S.towns.find(x => x.id === c.tw); t = t.replace('{t}', tw ? townName(tw) : ''); } return t; }
 function toggleAgreement(id) {
   const a = AGREEMENTS.find(x => x.id === id), nb = S.neighbors.find(n => n.id === a.partner);
   if (S.agree[id]) { S.agree[id] = 0; nb.rel -= 8; D.dirtyCov = true; return null; }
@@ -661,8 +676,10 @@ function deserialize(o) {
   initDerived();
   if (!o.towns) { for (const f of S.facs) ensureTown(f.y * W + f.x); for (let i = 0; i < N; i++) if (S.lvl[i]) ensureTown(i); }
 }
+const RECALL_PENALTY = 3000; const fmtN0 = v => Math.round(v).toLocaleString();
 function score() { const t = D.tot; const ms = MISSIONS.filter(m => S.missions[m.id]).length;
-  const parts = { pop: t.pop, jobs: Math.round(t.jobs * 0.5), ap: Math.round(S.approval * 50), ms: ms * 1000, money: Math.round(Math.max(0, S.funds) / 100) };
+  // 資金は「資金−地方債残高」で数える（借金して貯めても点は増えない）
+  const parts = { pop: t.pop, jobs: Math.round(t.jobs * 0.5), ap: Math.round(S.approval * 50), ms: ms * 1000, money: Math.round(Math.max(0, S.funds - debtTotal()) / 100), recall: -(S.recalls || 0) * RECALL_PENALTY };
   return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts, ms }; }
 function fmtMoney(v) { const s = v < 0 ? '−' : ''; v = Math.abs(v); if (v >= 10000) return s + (v / 10000).toFixed(v >= 100000 ? 0 : 1) + '億円'; return s + Math.round(v).toLocaleString() + '万円'; }
 if (typeof module !== 'undefined') module.exports = {};
