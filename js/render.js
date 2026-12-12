@@ -1,4 +1,37 @@
 'use strict';
+// 道路・線路を「ひと続きの線」にまとめ、階段状の所は直線に単純化して描く（縦横のマスでも斜めの道に見える）
+function rdp(pts, eps) {
+  if (pts.length < 3) return pts; const [ax, ay] = pts[0], [bx, by] = pts[pts.length - 1], L = Math.hypot(bx - ax, by - ay) || 1; let md = 0, mi = 0;
+  for (let k = 1; k < pts.length - 1; k++) { const d = Math.abs((bx - ax) * (ay - pts[k][1]) - (ax - pts[k][0]) * (by - ay)) / L; if (d > md) { md = d; mi = k; } }
+  return md > eps ? rdp(pts.slice(0, mi + 1), eps).slice(0, -1).concat(rdp(pts.slice(mi), eps)) : [pts[0], pts[pts.length - 1]];
+}
+function netChains(has, cls) { // cls(i)：線の種類（違えば別の線にする）
+  const deg = i => { const x = i % W, y = (i / W) | 0; let n = 0; for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < W && ny < H && has(ny * W + nx)) n++; } return n; };
+  const nb = i => { const x = i % W, y = (i / W) | 0, r = []; for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < W && ny < H && has(ny * W + nx)) r.push(ny * W + nx); } return r; };
+  const node = i => deg(i) !== 2 || nb(i).some(j => cls(j) !== cls(i)), used = new Set(), out = [], ek = (a, b) => a < b ? a * N + b : b * N + a;
+  const walk = (a, b) => { const path = [a, b]; used.add(ek(a, b)); let prev = a, cur = b;
+    while (!node(cur)) { const nx = nb(cur).find(j => j !== prev); if (nx === undefined || used.has(ek(cur, nx))) break; used.add(ek(cur, nx)); path.push(nx); prev = cur; cur = nx; if (cur === a) break; }
+    return path; };
+  for (let i = 0; i < N; i++) { if (!has(i)) continue; const ns = nb(i);
+    if (!ns.length) { out.push({ c: cls(i), t: [i] }); continue; }
+    if (node(i)) for (const j of ns) if (!used.has(ek(i, j))) out.push({ c: cls(j) === cls(i) ? cls(i) : Math.min(cls(i), cls(j)), t: walk(i, j) }); }
+  for (let i = 0; i < N; i++) if (has(i)) for (const j of nb(i)) if (!used.has(ek(i, j))) out.push({ c: cls(i), t: walk(i, j) }); // 輪になった線
+  const ctr = i => [(i % W) * TS + TS / 2, ((i / W) | 0) * TS + TS / 2];
+  for (const ch of out) { const pts = ch.t.map(ctr); ch.p = ch.t.length > 2 ? rdp(pts, TS * 1.25) : pts;
+    // 地図の端に接する線は端まで伸ばす
+    for (const k of [0, ch.t.length - 1]) { const i = ch.t[k], x = i % W, y = (i / W) | 0, [cx, cy] = ctr(i); const e = x === 0 ? [0, cy] : x === W - 1 ? [W * TS, cy] : y === 0 ? [cx, 0] : y === H - 1 ? [cx, H * TS] : null; if (e) ch.edge = (ch.edge || []).concat([[cx, cy, ...e]]); } }
+  return out;
+}
+function arrSig(a) { let h = 0; for (let i = 0; i < a.length; i++) if (a[i]) h = (h * 31 + i * 7 + a[i]) | 0; return h; }
+let _nc = {}; const _railCols = [];
+function chainsCached(key, ver, has, cls) { if (_nc[key] && _nc[key].v === ver) return _nc[key].c; const c = netChains(has, cls); _nc[key] = { v: ver, c }; return c; }
+let _rc = { key: null, map: new Map() };
+function railColors() { // 路線ごとの色（駅からたどれる線路に色を付ける）
+  if (_rc.key === D.lines) return _rc.map; const m = new Map(); _rc = { key: D.lines, map: m };
+  for (const L of D.lines || []) { const q = []; for (const f of L.stations) { const d = FDEF[f.t]; for (let y = f.y - 1; y <= f.y + d.h; y++) for (let x = f.x - 1; x <= f.x + d.w; x++) { if (x < 0 || y < 0 || x >= W || y >= H) continue; const i = y * W + x; if (S.rail[i] && !m.has(i)) { m.set(i, L.color); q.push(i); } } }
+    while (q.length) { const i = q.pop(), x = i % W, y = (i / W) | 0; for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (S.rail[j] && !m.has(j)) { m.set(j, L.color); q.push(j); } } } }
+  return m;
+}
 /* ===== 描画：地形図スタイル（等高線・地図記号・用途地域色） ===== */
 const R = { cv: null, ctx: null, dpr: 1, cam: { x: 0, y: 0, z: 1 }, terr: null, ovc: null, dirty: true, ov: 'none', hover: -1, preview: null, sel: -1, dark: false, vw: 0, vh: 0, style: 'atlas' };
 const PAL = {
@@ -11,7 +44,7 @@ const PAL = {
 };
 const ATL = {
   light: { sea: '#a9d6ea', seaDeep: '#93c9e0', river: '#a9d6ea', riverEdge: '#7db3cc', ink: '#1d2a30', land: [[0, '#f6f5ef'], [40, '#f4f2ea'], [120, '#eeeadc'], [320, '#e6dfca']], tree: '#cfe5bb',
-    street: '#ffffff', streetCase: '#bcb9ae', major: '#fbe17a', majorCase: '#c9a43c', ave: '#f5a68b', aveCase: '#cc7a60', bridge: '#3b4a52', rail: '#8b9094',
+    street: '#ffffff', streetCase: '#a9a59a', major: '#fbe17a', majorCase: '#c9a43c', ave: '#f5a68b', aveCase: '#cc7a60', bridge: '#3b4a52', rail: '#8b9094',
     town: '#2b2b2b', halo: 'rgba(255,255,255,.92)', fac: '#3d4a50', area: '#2b6aa6', road: '#8a4a1f', water: '#2a76a6', cross: '#2560ad', pad: '#ecebe4' },
   dark: { sea: '#163746', seaDeep: '#112d3a', river: '#1d4a5e', riverEdge: '#2e6a85', ink: '#e8eef0', land: [[0, '#1e2325'], [40, '#212625'], [120, '#272924'], [320, '#2f2e27']], tree: '#23372a',
     street: '#4b5254', streetCase: '#2a3032', major: '#7d6a2c', majorCase: '#a88a2c', ave: '#7f4a3b', aveCase: '#b16a52', bridge: '#9fb3bd', rail: '#8d979b',
@@ -181,31 +214,24 @@ function draw() {
   // 道路
   { // 道路：中心線をつないで描く（角が丸くなる）
     const bw = at ? [6, 8, 10] : [7, 7, 10], cl = i => S.road[i] === 2 ? 2 : at && D.major && D.major[i] ? 1 : 0;
-    const seg = [[], [], []], bri = [[], [], []];
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const i = y * W + x; if (!S.road[i]) continue; const c = cl(i), cx = x * TS + TS / 2, cy = y * TS + TS / 2;
-      (T.water[i] ? bri : seg)[c].push(cx, cy, cx + 0.01, cy);
-      for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) { const nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= W || ny >= H) { seg[c].push(cx, cy, cx + dx * TS / 2, cy + dy * TS / 2); continue; }
-        if (dx < 0 || dy < 0) continue; const j = ny * W + nx; if (!S.road[j]) continue; const cc = Math.min(c, cl(j));
-        ((T.water[i] || T.water[j]) ? bri : seg)[cc].push(cx, cy, cx + dx * TS, cy + dy * TS); }
-    }
-    const stroke = (arr, w, col) => { if (!arr.length) return; g.strokeStyle = col; g.lineWidth = w; g.beginPath(); for (let k = 0; k < arr.length; k += 4) { g.moveTo(arr[k], arr[k + 1]); g.lineTo(arr[k + 2], arr[k + 3]); } g.stroke(); };
+    const ver = arrSig(S.road) + ':' + arrSig(T.water) + ':' + at + ':' + (D.majorV || 0);
+    const chs = chainsCached('road', ver, i => S.road[i] > 0, i => (T.water[i] ? 3 : 0) + cl(i));
+    const path = (list, w, col) => { if (!list.length) return; g.strokeStyle = col; g.lineWidth = w; g.beginPath(); for (const ch of list) { const p0 = ch.p; g.moveTo(p0[0][0], p0[0][1]); if (p0.length === 1) g.lineTo(p0[0][0] + 0.01, p0[0][1]); for (let k = 1; k < p0.length; k++) g.lineTo(p0[k][0], p0[k][1]); for (const e of ch.edge || []) { g.moveTo(e[0], e[1]); g.lineTo(e[2], e[3]); } } g.stroke(); };
+    const by = [[], [], [], [], [], []]; for (const ch of chs) by[ch.c].push(ch);
     g.lineCap = 'round'; g.lineJoin = 'round';
     const cas = at ? [a.streetCase, a.majorCase, a.aveCase] : [p.roadCase, p.roadCase, p.aveCase], fil = at ? [a.street, a.major, a.ave] : [p.road, p.road, p.ave], bc = at ? a.bridge : p.bridge;
-    for (let c = 0; c < 3; c++) { stroke(bri[c], bw[c] + 4, bc); stroke(seg[c], bw[c] + 2, cas[c]); }
-    for (let c = 0; c < 3; c++) { stroke(seg[c], bw[c], fil[c]); stroke(bri[c], bw[c], fil[c]); }
+    for (let c = 0; c < 3; c++) { g.lineCap = 'butt'; path(by[c + 3], bw[c] + 4, bc); g.lineCap = 'round'; path(by[c], bw[c] + 2, cas[c]); }
+    for (let c = 0; c < 3; c++) { path(by[c], bw[c], fil[c]); g.lineCap = 'butt'; path(by[c + 3], bw[c], fil[c]); g.lineCap = 'round'; }
     g.lineCap = 'butt';
   }
-  // 鉄道（JR記号風：黒白の破線）
-  for (const pass of [0, 1]) for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    const i = y * W + x; if (!S.rail[i]) continue; const cx = x * TS + TS / 2, cy = y * TS + TS / 2;
-    g.strokeStyle = pass ? (at && R.dark ? '#2a3032' : '#fff') : at ? a.rail : (R.dark ? '#cfd6d8' : '#1b1b1b'); g.lineWidth = pass ? (at ? 1.4 : 1.6) : (at ? 4 : 3.6); g.setLineDash(pass ? [4, 4] : []); g.lineCap = 'butt';
-    let any = false;
-    for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; const edge = nx < 0 || ny < 0 || nx >= W || ny >= H; if (!edge && !S.rail[ny * W + nx]) continue; any = true; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + dx * TS / 2, cy + dy * TS / 2); g.stroke(); }
-    if (!any) { g.beginPath(); g.moveTo(cx - 5, cy); g.lineTo(cx + 5, cy); g.stroke(); }
-    g.setLineDash([]);
-  }
+  // 鉄道（地図記号風：線の色＋白の破線。路線ごとに色を変える。橋は黒い縁取り）
+  { const rc = railColors(), cols = _railCols, ci = c => { let k = cols.indexOf(c); if (k < 0) { cols.push(c); k = cols.length - 1; } return k; };
+    const colOf = i => at ? (rc.get(i) || a.rail) : (R.dark ? '#cfd6d8' : '#1b1b1b');
+    const chs = chainsCached('rail', arrSig(S.rail) + ':' + at + ':' + R.dark + ':' + (D.lines ? D.lines.length : 0) + ':' + rc.size, i => S.rail[i] > 0, i => ci(colOf(i)) * 2 + (T.water[i] ? 1 : 0));
+    const st = (list, w, col, dash) => { if (!list.length) return; g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash || []); g.beginPath(); for (const ch of list) { const p0 = ch.p; g.moveTo(p0[0][0], p0[0][1]); if (p0.length === 1) g.lineTo(p0[0][0] + 8, p0[0][1]); for (let k = 1; k < p0.length; k++) g.lineTo(p0[k][0], p0[k][1]); for (const e of ch.edge || []) { g.moveTo(e[0], e[1]); g.lineTo(e[2], e[3]); } } g.stroke(); };
+    g.lineCap = 'butt'; g.lineJoin = 'round'; st(chs.filter(c => c.c % 2), 8, at ? a.bridge : '#333');
+    for (let k = 0; k < cols.length; k++) st(chs.filter(c => (c.c >> 1) === k), at ? 4.2 : 3.6, cols[k]);
+    st(chs, at ? 1.5 : 1.6, at && R.dark ? '#2a3032' : '#fff', [4, 4]); g.setLineDash([]); }
   // 建物（奥から手前へ）
   const fdone = new Set();
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -215,12 +241,14 @@ function draw() {
   }
   for (let k = 0; k < S.facs.length; k++) if (!fdone.has(k)) { const f = S.facs[k]; const d = FDEF[f.t]; if (f.x + d.w - 1 >= x0 && f.x <= x1 && f.y + d.h - 1 >= y0 && f.y <= y1) (at ? drawFacilityAtlas : drawFacility)(g, f); }
   if (S.bus && S.bus.length) { g.lineCap = 'round'; g.lineJoin = 'round';
-    S.bus.forEach((r, k) => { const off = (k % 3 - 1) * 2.2, col = BUSC[(r.no - 1) % BUSC.length]; g.strokeStyle = col; g.lineWidth = 2.6; g.globalAlpha = 0.9; g.beginPath();
-      r.path.forEach((i, n) => { const x = (i % W) * TS + TS / 2 + off, y = ((i / W) | 0) * TS + TS / 2 + off; n ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); g.globalAlpha = 1;
+    S.bus.forEach((r, k) => { const off = (k % 3 - 1) * 2.4, col = BUSC[(r.no - 1) % BUSC.length]; g.beginPath();
+      r.path.forEach((i, n) => { const x = (i % W) * TS + TS / 2 + off, y = ((i / W) | 0) * TS + TS / 2 + off; n ? g.lineTo(x, y) : g.moveTo(x, y); });
+      g.strokeStyle = R.dark ? 'rgba(10,20,26,.85)' : 'rgba(255,255,255,.9)'; g.lineWidth = 5; g.stroke(); g.strokeStyle = col; g.lineWidth = 2.8; g.setLineDash([7, 3]); g.stroke(); g.setLineDash([]);
       if (cam.z >= 0.7) for (const st of r.stops) { const x = (st % W) * TS + TS / 2 + off, y = ((st / W) | 0) * TS + TS / 2 + off; g.fillStyle = '#fff'; g.strokeStyle = col; g.lineWidth = 1.8; g.beginPath(); g.arc(x, y, 3.4, 0, 7); g.fill(); g.stroke(); } });
     g.lineCap = 'butt'; }
-  if (at && D.signals && cam.z >= 0.8) { g.fillStyle = R.dark ? '#e8eef0' : '#26292b';
-    for (const i of D.signals) { const x = i % W, y = (i / W) | 0; if (x < x0 || x > x1 || y < y0 || y > y1) continue; g.beginPath(); g.roundRect(x * TS + TS - 3, y * TS - 1, 8, 3.2, 1.6); g.fill(); } }
+  if (at && D.signals && cam.z >= 0.8) { // 信号：交差点の角に置く小さな丸（道路地図の信号記号）
+    for (const i of D.signals) { const x = i % W, y = (i / W) | 0; if (x < x0 || x > x1 || y < y0 || y > y1) continue; const sx = x * TS + TS - 1.5, sy = y * TS + 1.5;
+      g.fillStyle = R.dark ? '#e8eef0' : '#26292b'; g.beginPath(); g.arc(sx, sy, 3.2, 0, 7); g.fill(); g.fillStyle = R.dark ? '#26292b' : '#fff'; g.beginPath(); g.arc(sx, sy, 1.3, 0, 7); g.fill(); } }
   // オーバーレイ
   if (R.ov !== 'none') drawOverlay(g);
   // 選択・ホバー・プレビュー
@@ -352,7 +380,7 @@ function drawLabels(g) {
     else if (t === 'road') { if (z < 0.8) continue; col = a.road; }
     else if (t === 'cross') { if (z < 1.3) continue; kind = 'x'; }
     else if (t === 'poi') { if (z < 1.3) continue; kind = 'poi'; }
-    else if (t === 'stop') { if (z < 1.5) continue; sz = 12; col = L.col; }
+    else if (t === 'stop') { if (z < 1.5) continue; sz = 12; col = R.dark ? a.town : L.col; }
     else if (t === 'line') { if (z < 0.8) continue; sz = 13; col = L.col; }
     else if (t === 'pin') { if (z < 0.45) continue; kind = 'pin'; }
     const sx = (L.x * TS + TS / 2 - cam.x) * z, sy = (L.y * TS + TS / 2 - cam.y) * z;
@@ -386,25 +414,56 @@ function drawLabels(g) {
   }
 }
 /* 地図全体を1枚の画像に（タイトル・方位・縮尺つき） */
-function exportMap(s = 1.5) {
+function devBox() { // 街のある範囲（道路・区画・線路・施設）に余白を付けた範囲。小さすぎるときは広げる
+  let xa = W, ya = H, xb = -1, yb = -1;
+  for (let i = 0; i < N; i++) if (S.zone[i] || D.facAt[i] >= 0 || (S.road[i] && D.traffic[i] > 30)) { const x = i % W, y = (i / W) | 0; if (x < xa) xa = x; if (x > xb) xb = x; if (y < ya) ya = y; if (y > yb) yb = y; }
+  if (xb < 0) return { x: 0, y: 0, w: W, h: H };
+  const m = 8; xa -= m; ya -= m; xb += m; yb += m;
+  const grow = (a, b, min, max) => { if (b - a + 1 < min) { const c = (a + b) / 2; a = Math.round(c - min / 2); b = a + min - 1; } if (a < 0) { b -= a; a = 0; } if (b > max - 1) { a -= b - (max - 1); b = max - 1; } return [Math.max(0, a), b]; };
+  [xa, xb] = grow(xa, xb, 56, W); [ya, yb] = grow(ya, yb, 40, H);
+  return { x: xa, y: ya, w: xb - xa + 1, h: yb - ya + 1 };
+}
+function exportMap(s = 1.5, full) {
   const keep = { ls: 1, cv: R.cv, ctx: R.ctx, cam: { ...R.cam }, vw: R.vw, vh: R.vh, dpr: R.dpr, sel: R.sel, hover: R.hover, preview: R.preview, ov: R.ov };
-  const c = document.createElement('canvas'); c.width = Math.round(W * TS * s); c.height = Math.round(H * TS * s);
-  Object.assign(R, { cv: c, ctx: c.getContext('2d'), cam: { x: 0, y: 0, z: s }, vw: c.width, vh: c.height, dpr: 1, sel: -1, hover: -1, preview: null, ov: 'none', ls: 1.45 });
+  const bx = full ? { x: 0, y: 0, w: W, h: H } : devBox(); s = Math.max(s, Math.min(2.6, 2600 / (bx.w * TS)));
+  const c = document.createElement('canvas'); c.width = Math.round(bx.w * TS * s); c.height = Math.round(bx.h * TS * s);
+  Object.assign(R, { cv: c, ctx: c.getContext('2d'), cam: { x: bx.x * TS, y: bx.y * TS, z: s }, vw: c.width, vh: c.height, dpr: 1, sel: -1, hover: -1, preview: null, ov: 'none', ls: 1.45 });
   try {
-    draw(); const g = R.ctx, a = A(), bg = R.dark ? 'rgba(20,26,29,.92)' : 'rgba(255,255,255,.94)';
-    g.setTransform(1, 0, 0, 1, 0, 0); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-    g.font = '700 34px "BIZ UDPGothic",sans-serif'; const tw = Math.max(g.measureText(S.name).width, 260);
+    draw(); const g = R.ctx, a = A(), bg = R.dark ? 'rgba(20,26,29,.92)' : 'rgba(255,255,255,.94)', F = (w, px) => `${w} ${px}px "BIZ UDPGothic",sans-serif`;
+    const k = Math.max(1, c.width / 1500), cw = c.width / k, chh = c.height / k; g.setTransform(k, 0, 0, k, 0, 0); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    g.font = F(700, 34); const tw = Math.max(g.measureText(S.name).width, 260);
     g.fillStyle = bg; g.beginPath(); g.roundRect(24, 24, tw + 48, 104, 12); g.fill();
-    g.fillStyle = a.town; g.fillText(S.name, 48, 74); g.font = '400 17px "BIZ UDPGothic",sans-serif'; g.fillStyle = a.fac;
+    g.fillStyle = a.town; g.fillText(S.name, 48, 74); g.font = F(400, 17); g.fillStyle = a.fac;
     g.fillText(`${yearOf(S.month)}年${S.month % 12 + 1}月現在　人口 ${D.tot.pop.toLocaleString()}人`, 48, 106);
     // 方位
-    const nx = c.width - 70, ny = 80; g.fillStyle = bg; g.beginPath(); g.arc(nx, ny, 40, 0, 7); g.fill();
+    const nx = cw - 70, ny = 80; g.fillStyle = bg; g.beginPath(); g.arc(nx, ny, 40, 0, 7); g.fill();
     g.fillStyle = a.town; g.beginPath(); g.moveTo(nx, ny - 28); g.lineTo(nx + 11, ny + 14); g.lineTo(nx, ny + 6); g.lineTo(nx - 11, ny + 14); g.closePath(); g.fill();
-    g.font = '700 15px "BIZ UDPGothic",sans-serif'; g.textAlign = 'center'; g.fillText('N', nx, ny + 32);
+    g.font = F(700, 15); g.textAlign = 'center'; g.fillText('N', nx, ny + 32);
     // 縮尺（1マス50m → 1km = 20マス）
-    const px = 20 * TS * s, sx = 32, sy = c.height - 40; g.fillStyle = bg; g.beginPath(); g.roundRect(sx - 12, sy - 34, px + 24, 52, 8); g.fill();
+    const px = 20 * TS * s / k, sx = 32, sy = chh - 40; g.fillStyle = bg; g.beginPath(); g.roundRect(sx - 12, sy - 34, px + 24, 52, 8); g.fill();
     g.fillStyle = a.town; g.fillRect(sx, sy, px, 5); g.fillStyle = R.dark ? '#1d2427' : '#fff'; g.fillRect(sx + px / 2, sy + 1, px / 2 - 1, 3);
-    g.fillStyle = a.town; g.font = '400 14px "BIZ UDPGothic",sans-serif'; g.fillText('0', sx, sy - 8); g.fillText('500m', sx + px / 2, sy - 8); g.textAlign = 'right'; g.fillText('1km', sx + px, sy - 8);
+    g.fillStyle = a.town; g.font = F(400, 14); g.fillText('0', sx, sy - 8); g.fillText('500m', sx + px / 2, sy - 8); g.textAlign = 'right'; g.fillText('1km', sx + px, sy - 8);
+    // 凡例（地図にあるものだけ）
+    if (R.style === 'atlas') {
+      const items = [], has = k => { for (let i = 0; i < N; i++) if (k(i)) return true; return false; };
+      const ln = (w1, c1, w2, c2, dash) => (x, y) => { g.lineCap = 'round'; g.strokeStyle = c1; g.lineWidth = w1; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 36, y); g.stroke(); if (c2) { g.strokeStyle = c2; g.lineWidth = w2; g.setLineDash(dash || []); g.lineCap = dash ? 'butt' : 'round'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 36, y); g.stroke(); g.setLineDash([]); } };
+      const bx2 = (f, l) => (x, y) => { g.fillStyle = f; g.fillRect(x + 6, y - 8, 24, 16); if (l) { g.strokeStyle = l; g.lineWidth = 1.2; g.strokeRect(x + 6.5, y - 7.5, 23, 15); } };
+      if (has(i => S.road[i] === 2)) items.push(['幹線道路', ln(12, a.aveCase, 9, a.ave)]);
+      if (D.major && has(i => S.road[i] === 1 && D.major[i])) items.push(['主要な道', ln(10, a.majorCase, 7, a.major)]);
+      if (has(i => S.road[i] === 1)) items.push(['道路', ln(8, a.streetCase, 5.5, a.street)]);
+      for (const L of D.lines || []) items.push([L.name, ln(5, L.color, 1.8, '#fff', [5, 5])]);
+      if (!(D.lines || []).length && has(i => S.rail[i])) items.push(['鉄道', ln(5, a.rail, 1.8, '#fff', [5, 5])]);
+      if (S.bus && S.bus.length) items.push(['バス路線', ln(6, R.dark ? '#0a141a' : '#fff', 3, BUSC[0], [7, 3])]);
+      if (D.signals && D.signals.length) items.push(['信号', (x, y) => { g.fillStyle = a.town; g.beginPath(); g.arc(x + 18, y, 5, 0, 7); g.fill(); g.fillStyle = bg; g.beginPath(); g.arc(x + 18, y, 2, 0, 7); g.fill(); }]);
+      const zl = [[1, '住宅地'], [2, '団地・マンション'], [3, '商業地'], [4, 'オフィス街'], [5, '工業地']];
+      for (const [z, n] of zl) if (has(i => S.zone[i] === z && S.lvl[i])) { const cc = LOTA[z]; items.push([n, bx2(R.dark ? cc[2] : cc[0], R.dark ? cc[3] : cc[1])]); }
+      if (items.length) {
+        g.font = F(400, 15); const lw = Math.max(...items.map(t => g.measureText(t[0]).width)) + 80, lh = 26, hh = items.length * lh + 44, lx = cw - lw - 24, ly = chh - hh - 24;
+        g.fillStyle = bg; g.beginPath(); g.roundRect(lx, ly, lw, hh, 10); g.fill();
+        g.textAlign = 'left'; g.fillStyle = a.town; g.font = F(700, 15); g.fillText('凡例', lx + 16, ly + 26); g.font = F(400, 15);
+        items.forEach(([n, fn], k) => { const y = ly + 48 + k * lh; fn(lx + 14, y); g.fillStyle = a.town; g.textBaseline = 'middle'; g.fillText(n, lx + 60, y + 1); g.textBaseline = 'alphabetic'; });
+      }
+    }
   } finally { Object.assign(R, keep); R.dirty = true; }
   return c;
 }

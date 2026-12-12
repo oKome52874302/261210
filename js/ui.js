@@ -128,7 +128,7 @@ function bindInput() {
 function updatePreview(x0, y0, x1, y1) {
   const t = TOOLS.find(x => x.id === U.tool); let pv = null, txt = '';
   const key = [U.tool, x0, y0, x1, y1, U.straight, U.shift].join(); if (key === U.pvKey && R.preview) return; U.pvKey = key;
-  if (t.kind === 'path') { pv = planPath(t.id, x0, y0, x1, y1, U.straight || U.shift); txt = `${t.name} ${pv.cells.length}マス：${fmtMoney(pv.cost)}${pv.routed ? '（自動ルート）' : ''}${pv.ok ? '' : '<br><span class="warn">通れないマスがあります</span>'}`;
+  if (t.kind === 'path') { pv = planPath(t.id, x0, y0, x1, y1, U.shift ? true : U.straight); txt = `${t.name} ${pv.cells.length}マス：${fmtMoney(pv.cost)}${pv.routed ? '（自動ルート）' : ''}${pv.ok ? '' : '<br><span class="warn">通れないマスがあります</span>'}`;
     const br = pv.cells.filter(([x, y]) => T.water[y * W + x]).length; if (br && t.id !== 'levee') txt += `<br>うち橋 ${br}マス`; }
   else if (t.kind === 'rect' && t.zone) { pv = planZone(t.zone, x0, y0, x1, y1); txt = `${t.name} ${pv.n}マス：${fmtMoney(pv.cost)}`; if (pv.cells.some(([x, y, ok]) => !ok && T.slopeP[y * W + x] > 15)) txt += '<br><span class="warn">傾斜15%超のマスは指定できません</span>';
     const fl = pv.cells.filter(([x, y, ok]) => ok && floodEff(y * W + x) > 0.4).length; if (fl) txt += `<br><span class="warn">浸水リスクの高いマスが ${fl} あります</span>`;
@@ -157,7 +157,7 @@ function undo() {
 function updUndo() { $('#undoBtn').disabled = !U.undo.length; }
 function commit(t, x0, y0, x1, y1) {
   let err = null; const before = snap();
-  if (t.kind === 'path') err = applyPath(t.id, planPath(t.id, x0, y0, x1, y1, U.straight || U.shift));
+  if (t.kind === 'path') err = applyPath(t.id, planPath(t.id, x0, y0, x1, y1, U.shift ? true : U.straight));
   else if (t.kind === 'rect' && t.zone) err = applyZone(t.zone, planZone(t.zone, x0, y0, x1, y1));
   else if (t.kind === 'bus') err = applyBus(planBus(x0, y0, x1, y1));
   else if (t.kind === 'rect') err = applyBulldoze(planBulldoze(x0, y0, x1, y1));
@@ -590,7 +590,7 @@ function boot(data) {
   document.querySelectorAll('.speed button').forEach(b => b.onclick = () => setSpeed(+b.dataset.sp));
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { U.tab = b.dataset.tab; renderTabs(); renderPanel(true); $('#panel').scrollTop = 0; });
   $('#undoBtn').onclick = undo; updUndo();
-  $('#routeBtn').onclick = () => { U.straight = !U.straight; $('#routeBtn').textContent = U.straight ? '引き方：まっすぐ' : '引き方：自動ルート'; U.pvKey = ''; };
+  $('#routeBtn').onclick = () => { U.straight = U.straight === false ? 'diag' : U.straight === 'diag' ? true : false; $('#routeBtn').textContent = { false: '引き方：自動ルート', diag: '引き方：斜め', true: '引き方：L字' }[U.straight]; U.pvKey = ''; };
   const applyStyle = () => { $('#styleBtn').textContent = R.style === 'atlas' ? '地形図にする' : '道路地図にする'; if (S) buildTerrain(); R.forestVer = null; R.dirty = true; };
   try { R.style = localStorage.getItem('zk-style') || 'atlas'; } catch (e) { }
   $('#styleBtn').onclick = () => { R.style = R.style === 'atlas' ? 'topo' : 'atlas'; try { localStorage.setItem('zk-style', R.style); } catch (e) { } applyStyle(); }; applyStyle();

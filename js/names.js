@@ -113,7 +113,16 @@ function computeNames() {
     if (text2) labels.push({ t: 'area', x: sx / n, y: sy / n - 0.6, text: nameOf('a' + cx + '_' + cy, text2), pri: 40, key: 'a' + cx + '_' + cy });
   }
   // 主要道路（交通量が多い2車線道路は黄色に）
-  D.major = new Uint8Array(N); for (let i = 0; i < N; i++) if (S.road[i] === 1 && D.traffic[i] > 200) D.major[i] = 1;
+  D.majorV = (D.majorV || 0) + 1; D.major = new Uint8Array(N); for (let i = 0; i < N; i++) if (S.road[i] === 1 && D.traffic[i] > 200) D.major[i] = 1;
+  { // 黄色い道が細切れにならないように：まっすぐ続く区間の隙間（3マスまで）を埋め、4マス未満の切れ端は消す
+    const M = D.major, isR = i => S.road[i] >= 1;
+    for (const [dx, dy] of [[1, 0], [0, 1]]) for (let i = 0; i < N; i++) { if (!M[i] && !(S.road[i] === 2)) continue; const x = i % W, y = (i / W) | 0;
+      for (let g = 1; g <= 4; g++) { const nx = x + dx * g, ny = y + dy * g; if (nx >= W || ny >= H) break; const j = ny * W + nx; if (!isR(j)) break; if (g > 1 && (M[j] || S.road[j] === 2)) { for (let k = 1; k < g; k++) { const q = (y + dy * k) * W + x + dx * k; if (S.road[q] === 1) M[q] = 1; } break; } if (M[j] || S.road[j] === 2) break; } }
+    const seen = new Uint8Array(N);
+    for (let s0 = 0; s0 < N; s0++) { if (!M[s0] || seen[s0]) continue; const comp = [s0], st = [s0]; seen[s0] = 1; let touch = false;
+      while (st.length) { const i = st.pop(), x = i % W, y = (i / W) | 0; for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (S.road[j] === 2) touch = true; if (M[j] && !seen[j]) { seen[j] = 1; comp.push(j); st.push(j); } } }
+      if (comp.length < 4 && !touch) for (const i of comp) M[i] = 0; }
+  }
   // 信号のある交差点と交差点名
   const big = i => S.road[i] === 2 || D.major[i];
   const sig = []; const stn = S.facs.filter(f => f.t === 'station'), hall = S.facs.find(f => f.t === 'cityhall');

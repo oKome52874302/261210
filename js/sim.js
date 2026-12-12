@@ -537,6 +537,13 @@ function pathTileCost(tool, i) {
   if (tool === 'avenue' && S.road[i] === 1) c -= T.water[i] ? 15000 : 1000;
   return c + compensation(i);
 }
+// 斜めの線：縦横に1マスずつ進む階段状のマス列（地図では斜めの道として描く）
+function diagPath(x0, y0, x1, y1) {
+  const pts = [[x0, y0]], sx = Math.sign(x1 - x0), sy = Math.sign(y1 - y0), L = Math.hypot(x1 - x0, y1 - y0) || 1;
+  const dist = (x, y) => Math.abs((x1 - x0) * (y0 - y) - (x0 - x) * (y1 - y0)) / L; let x = x0, y = y0;
+  while (x !== x1 || y !== y1) { if (x === x1) y += sy; else if (y === y1) x += sx; else if (dist(x + sx, y) <= dist(x, y + sy)) x += sx; else y += sy; pts.push([x, y]); }
+  return pts;
+}
 function linePath(x0, y0, x1, y1) {
   const step = (a, b) => { const r = [], d = a <= b ? 1 : -1; for (let v = a; ; v += d) { r.push(v); if (v === b) break; } return r; };
   const pts = [];
@@ -570,7 +577,7 @@ function routePath(tool, x0, y0, x1, y1) {
 }
 function planPath(tool, x0, y0, x1, y1, straight) {
   if (!straight && tool !== 'levee' && (x0 !== x1 || y0 !== y1)) { const r = routePath(tool, x0, y0, x1, y1); if (r) { let cost = 0; for (const [x, y] of r) cost += pathTileCost(tool, y * W + x); return { cells: r.map(([x, y]) => [x, y, true]), cost: Math.round(cost), ok: true, routed: true }; } }
-  const pts = linePath(x0, y0, x1, y1).filter(([x, y]) => x >= 0 && y >= 0 && x < W && y < H); let cost = 0, ok = pts.length > 0; const cells = [];
+  const pts = (straight === 'diag' ? diagPath : linePath)(x0, y0, x1, y1).filter(([x, y]) => x >= 0 && y >= 0 && x < W && y < H); let cost = 0, ok = pts.length > 0; const cells = [];
   for (const [x, y] of pts) { const i = y * W + x; const c = pathTileCost(tool, i); if (c === null) { ok = false; cells.push([x, y, false]); } else { cost += c; cells.push([x, y, true]); } }
   return { cells, cost: Math.round(cost), ok };
 }
