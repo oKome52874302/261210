@@ -72,7 +72,9 @@ function setTool(id) {
   if (isPhone()) { closeSide(); setStatus(`<b>${esc(t.name)}</b>${cost ? '　' + cost : ''}`); const my = U.stId = (U.stId || 0) + 1; setTimeout(() => { if (U.stId === my) setStatus(''); }, 2200); }
   else { setStatus(`<b>${esc(t.name)}</b><br>${esc(t.desc)}${cost ? '<br>' + cost : ''}`); if (id === 'inspect') setTimeout(() => { if (U.tool === 'inspect') setStatus(''); }, 2500); }
 }
-const isPhone = () => matchMedia('(max-width:600px)').matches;
+const LAND = '(orientation:landscape) and (max-height:500px)';
+const isPhone = () => matchMedia('(max-width:600px), ' + LAND).matches;
+const isPortraitPhone = () => matchMedia('(max-width:600px) and (orientation:portrait)').matches;
 function setStatus(h) { $('#status').innerHTML = h; }
 
 /* ---------- 入力 ---------- */
@@ -471,10 +473,11 @@ function newGameDialog(pre) {
     el.querySelector('#go').onclick = () => { $('#title').hidden = true; const nm = el.querySelector('#nm').value.trim() || 'あさひ町'; const df = el.querySelector('input[name=df]:checked').value, tu = el.querySelector('#tutChk').checked; closeModal(); startNew(seed, nm, df, tu, st.theme); };
   });
 }
+function landHint() { if (!isPortraitPhone()) return; try { if (sessionStorage.getItem('zk-land')) return; sessionStorage.setItem('zk-land', 1); } catch (e) { } toast('横画面がおすすめです', 'スマホを横にすると、地図を広く見ながら遊べます。'); }
 function startNew(seed, name, diff, tut, theme) {
   newState(seed, name, undefined, diff, theme); U.undo = []; updUndo(); U.guideOff = false; afterLoad(); const r = T.riverPath[Math.floor(T.riverPath.length * 0.55)]; centerOn(r % W, (r / W) | 0, fitZoom() * 1.6);
   S.tut = tut ? 0 : -1; setSpeed(tut ? 0 : 1); if (!tut) HOOK.tip('start'); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = '';
-  setTool('inspect');
+  setTool('inspect'); landHint();
 }
 // タイトル画面：保存した街（なければ見本の街）の地図を背景にゆっくり動かす
 function readSave() { try { const s = localStorage.getItem(U.saveKey); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
@@ -487,7 +490,7 @@ function titleScreen() {
   if (sv) { const pop = sv.hist && sv.hist.length ? sv.hist[sv.hist.length - 1].pop : 0;
     main.innerHTML = `つづきから<small>${esc(sv.name)}・${yearOf(Math.max(0, (sv.month || 1) - 1))}年・人口 ${fmtN(pop)}人</small>`; nw.hidden = false; }
   else { main.textContent = 'はじめる'; nw.hidden = true; }
-  main.onclick = () => { if (sv && loadSaved()) { el.hidden = true; setSpeed(0); toast('前回の続きから', '一時停止中です。▶ で再開します。'); } else newGameDialog(); };
+  main.onclick = () => { if (sv && loadSaved()) { el.hidden = true; setSpeed(0); toast('前回の続きから', '一時停止中です。▶ で再開します。'); landHint(); } else newGameDialog(); };
   nw.onclick = () => newGameDialog();
   $('#ttHow').onclick = help;
   el.hidden = false;

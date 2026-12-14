@@ -277,3 +277,47 @@ body.tutoring #toasts{top:auto;bottom:84px}
 .qany .qbig{display:grid;place-items:center;aspect-ratio:4/3;border-radius:8px;background:var(--chip);font-size:40px;font-weight:700;color:var(--mute)}
 .qsum{display:flex;gap:6px;flex-wrap:wrap}.qsum span{background:var(--chip);border-radius:999px;padding:3px 10px;font-size:13px;font-weight:700}
 #title:has(~ #modal:not([hidden])) .tcard{visibility:hidden}
+
+/* スマホ横画面：上は1行、道具は左の縦列、情報は右から出るパネル */
+#title .tland{display:none;margin:14px 0 0;font-size:13px;color:var(--mute)}
+@media (max-width:600px) and (orientation:portrait){#title .tland{display:block}}
+@media (orientation:landscape) and (max-height:500px){
+  #app{grid-template-columns:78px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  #top{flex-wrap:nowrap;gap:8px;padding:4px max(8px,env(safe-area-inset-right)) 4px max(8px,env(safe-area-inset-left));border-bottom-width:1px}
+  .brand b{font-size:14px;white-space:nowrap;max-width:9em;overflow:hidden;text-overflow:ellipsis}.brand span{font-size:11px}
+  .kpis{order:0;width:auto;gap:10px}.kpi b{font-size:14px}.kpi span{font-size:11px}.kpi small{display:none}
+  #top button{min-height:36px}
+  .speed button{min-width:36px;padding:0 4px}
+  #undoBtn,#sideBtn,#menuBtn{padding:0 10px}
+  #sideBtn{display:block}
+  #menuBtn .ml{display:none}#menuBtn::before{content:"☰";font-size:18px}
+  #tools{grid-row:2;grid-column:1;display:block;overflow-y:auto;overflow-x:hidden;border-right:1px solid var(--line);border-bottom:0;padding:4px 4px max(12px,env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left))}
+  .tg{display:none}
+  .tool{width:100%;min-height:46px;margin:0 0 4px;font-size:11px}
+  .tool .gl{width:22px;height:22px;font-size:12px}.tool .sw{width:22px;height:14px}
+  #mapwrap{grid-row:2;grid-column:2}
+  #side{position:fixed;top:0;bottom:0;right:0;left:auto;width:min(380px,55%);height:100%;z-index:5;border:0;border-left:2px solid var(--ink);border-radius:16px 0 0 16px;transform:translateX(105%);transition:transform .25s;box-shadow:-8px 0 30px rgba(0,0,0,.2);padding-right:env(safe-area-inset-right)}
+  #side.open{transform:none}
+  #side .grip{display:none}
+  #ovBar{left:8px;bottom:8px;right:auto;padding:4px 8px;gap:6px}#ovBar label{display:none}#legend{display:none}
+  #ovBar select,#ovBar button{min-height:36px;font-size:13px}
+  #zoomBtns{right:8px;bottom:8px}#zoomBtns button{min-height:40px;min-width:40px}
+  #routeBtn{right:60px;bottom:8px}
+  #tut{left:auto;right:8px;top:6px;transform:none;width:min(400px,58%);max-height:calc(100% - 12px);overflow-y:auto;padding:8px 12px}
+  #tut b{font-size:15px}#tut p{font-size:13px;margin-bottom:6px}
+  #guide{top:6px;width:min(460px,calc(100% - 16px))}
+  #status{top:auto;bottom:56px;max-width:calc(100% - 120px)}
+  #toasts{top:8px;width:min(300px,45%)}
+  #modal .card{max-height:calc(100% - 8px);padding:14px 18px}
+  #modal .card{max-width:min(860px,100%)}
+  #modal h2{font-size:20px;margin-bottom:4px}#modal p{margin:4px 0}
+  .qgrid{grid-template-columns:repeat(6,1fr);gap:6px;margin:8px 0}
+  .qcard{padding:5px;border-radius:10px}.qcard b{font-size:13px}
+  .qcard small{font-size:11px;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+  .qlist{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}.qcard.qrow{padding:8px 10px}
+  .choices{margin-top:6px}
+  #title .tcard{padding:16px 22px;width:min(520px,100%)}
+  #title h1{font-size:34px}#title .tsub{margin:6px 0 12px;font-size:13px}
+  #title .tbtns{flex-direction:row;flex-wrap:wrap}#title .tbtns button{flex:1;min-height:46px}
+  #title .tbtns button.primary{flex-basis:100%;min-height:50px}
+}
