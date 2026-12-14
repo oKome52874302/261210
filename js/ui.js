@@ -437,18 +437,35 @@ function newGameDialog() {
       <label><input type="radio" name="df" value="normal">ふつう<br><small>資金60億円</small></label>
       <label><input type="radio" name="df" value="hard">むずかしい<br><small>資金30億円・災害多め</small></label></div></div>
     <label class="chk"><input type="checkbox" id="tutChk" ${(() => { try { return localStorage.getItem('zk-tut') ? '' : 'checked'; } catch (e) { return 'checked'; } })()}> チュートリアルを表示する</label>
-    <div class="choices"><button class="primary" id="go">この土地ではじめる</button>${S ? '<button data-close>キャンセル</button>' : ''}</div>`, el => {
+    <div class="choices"><button class="primary" id="go">この土地ではじめる</button>${S ? '<button data-close>キャンセル</button>' : '<button id="ngBack">タイトルにもどる</button>'}</div>`, el => {
+    const bk = el.querySelector('#ngBack'); if (bk) bk.onclick = () => { closeModal(); titleScreen(); };
     let seed = seed0; const pv = el.querySelector('#preview'); drawPreview(pv, seed);
     const si = el.querySelector('#seedIn');
     el.querySelector('#reroll').onclick = () => { seed = (Math.random() * 1e6) | 0; si.value = seed; drawPreview(pv, seed); };
     si.oninput = () => { const v = parseInt(si.value.replace(/[^0-9]/g, ''), 10); if (v >= 0 && v < 1e9) { seed = v; drawPreview(pv, seed); } };
-    el.querySelector('#go').onclick = () => { const nm = el.querySelector('#nm').value.trim() || 'あさひ町'; const df = el.querySelector('input[name=df]:checked').value, tu = el.querySelector('#tutChk').checked; closeModal(); startNew(seed, nm, df, tu); };
+    el.querySelector('#go').onclick = () => { $('#title').hidden = true; const nm = el.querySelector('#nm').value.trim() || 'あさひ町'; const df = el.querySelector('input[name=df]:checked').value, tu = el.querySelector('#tutChk').checked; closeModal(); startNew(seed, nm, df, tu); };
   });
 }
 function startNew(seed, name, diff, tut) {
   newState(seed, name, undefined, diff); U.undo = []; updUndo(); U.guideOff = false; afterLoad(); const r = T.riverPath[Math.floor(T.riverPath.length * 0.55)]; centerOn(r % W, (r / W) | 0, fitZoom() * 1.6);
   S.tut = tut ? 0 : -1; setSpeed(tut ? 0 : 1); if (!tut) HOOK.tip('start'); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = '';
   setTool('inspect');
+}
+// タイトル画面：保存した街（なければ見本の街）の地図を背景にゆっくり動かす
+function readSave() { try { const s = localStorage.getItem(U.saveKey); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+function titleScreen() {
+  setSpeed(0); const sv = readSave(), el = $('#title'), img = $('#titleImg');
+  try { const small = !sv || !sv.hist || !sv.hist.length || sv.hist[sv.hist.length - 1].pop < 1500; deserialize(small ? DEMO_SAVE : sv); // 自分の街がまだ小さいうちは見本の街を背景にする
+     computeNames(); buildTerrain(); const c = exportMap(1.2, false, true); img.src = c.toDataURL('image/jpeg', 0.85); } catch (e) { img.removeAttribute('src'); }
+  S = null; R.dirty = true;
+  const main = $('#ttMain'), nw = $('#ttNew');
+  if (sv) { const pop = sv.hist && sv.hist.length ? sv.hist[sv.hist.length - 1].pop : 0;
+    main.innerHTML = `つづきから<small>${esc(sv.name)}・${yearOf(Math.max(0, (sv.month || 1) - 1))}年・人口 ${fmtN(pop)}人</small>`; nw.hidden = false; }
+  else { main.textContent = 'はじめる'; nw.hidden = true; }
+  main.onclick = () => { el.hidden = true; if (sv && loadSaved()) { setSpeed(0); toast('前回の続きから', '一時停止中です。▶ で再開します。'); } else newGameDialog(); };
+  nw.onclick = () => { el.hidden = true; newGameDialog(); };
+  $('#ttHow').onclick = help;
+  el.hidden = false;
 }
 function fitZoom() { return Math.min(R.vw / (W * TS), R.vh / (H * TS)); }
 function afterLoad() { computeNames(); buildTerrain(); R.dirty = true; U.prevPop = D.tot.pop; renderTop(); renderPanel(true); const g = $('#guide'); g.dataset.k = ''; renderGuide(); }
@@ -458,12 +475,13 @@ function centerOnHall() { const h = S.facs.find(f => f.t === 'cityhall'); if (h)
 function menu() {
   const prev = U.speed; setSpeed(0);
   modal(`<h2>メニュー</h2><div class="choices">
-    <button id="mSave" class="primary">保存する</button><button id="mLoad">保存した街を読み込む</button><button id="mNew">新しい街をつくる</button><button id="mImg">地図を画像にする</button><button id="mTut">チュートリアル</button><button id="mHelp">遊び方</button>
+    <button id="mSave" class="primary">保存する</button><button id="mLoad">保存した街を読み込む</button><button id="mNew">新しい街をつくる</button><button id="mImg">地図を画像にする</button><button id="mTut">チュートリアル</button><button id="mHelp">遊び方</button><button id="mTitle">タイトルにもどる（保存します）</button>
     <button data-close>閉じる</button></div>`, el => {
     el.querySelector('#mSave').onclick = () => { save(); closeModal(); setSpeed(prev); };
     el.querySelector('#mLoad').onclick = () => { closeModal(); if (!loadSaved()) toast('保存データがありません', ''); };
     el.querySelector('#mNew').onclick = () => { closeModal(); newGameDialog(); };
     el.querySelector('#mHelp').onclick = help;
+    el.querySelector('#mTitle').onclick = () => { save(true); closeModal(); titleScreen(); };
     el.querySelector('#mImg').onclick = mapImage;
     el.querySelector('#mTut').onclick = () => { S.tut = 0; $('#tut').dataset.k = ''; closeModal(); renderTut(); renderGuide(); };
   });
@@ -569,7 +587,7 @@ function help() {
 /* ---------- ループ ---------- */
 function resize() { const r = $('#mapwrap').getBoundingClientRect(); R.dpr = Math.min(2, devicePixelRatio || 1); R.vw = r.width; R.vh = r.height; R.cv.width = Math.round(r.width * R.dpr); R.cv.height = Math.round(r.height * R.dpr); clampCam(); R.dirty = true; }
 function frame(now) {
-  if (S && U.speed && !U.modalOpen && now - U.last > SPEEDS[U.speed]) {
+  if (S && U.speed && !U.modalOpen && $('#title').hidden && now - U.last > SPEEDS[U.speed]) {
     U.last = now; tick(); R.dirty = true; renderTop();
     if (S.month % 12 === 0) save(true);
   }
@@ -598,7 +616,7 @@ function boot(data) {
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && !U.evq.length && !$('#mBody').querySelector('[data-k]') && $('#mBody').querySelector('[data-close]')) closeModal(); });
   window.claude?.hot?.snapshot?.(() => S ? { save: serialize(), cam: R.cam, tool: U.tool, tab: U.tab, speed: U.speed } : {});
   if (data && data.save) { try { deserialize(data.save); afterLoad(); Object.assign(R.cam, data.cam || {}); clampCam(); U.tab = data.tab || 'ov'; renderTabs(); setSpeed(data.speed ?? 1); } catch (e) { data = null; } }
-  if (!S && !loadSaved()) newGameDialog(); else if (S && !(data && data.save)) { setSpeed(0); toast('前回の続きから', '一時停止中です。▶ で再開します。'); }
+  if (!S) titleScreen();
   requestAnimationFrame(frame);
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});

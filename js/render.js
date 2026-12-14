@@ -423,13 +423,13 @@ function devBox() { // 街のある範囲（道路・区画・線路・施設）
   [xa, xb] = grow(xa, xb, 56, W); [ya, yb] = grow(ya, yb, 40, H);
   return { x: xa, y: ya, w: xb - xa + 1, h: yb - ya + 1 };
 }
-function exportMap(s = 1.5, full) {
+function exportMap(s = 1.5, full, bare) {
   const keep = { ls: 1, cv: R.cv, ctx: R.ctx, cam: { ...R.cam }, vw: R.vw, vh: R.vh, dpr: R.dpr, sel: R.sel, hover: R.hover, preview: R.preview, ov: R.ov };
   const bx = full ? { x: 0, y: 0, w: W, h: H } : devBox(); s = Math.max(s, Math.min(2.6, 2600 / (bx.w * TS)));
   const c = document.createElement('canvas'); c.width = Math.round(bx.w * TS * s); c.height = Math.round(bx.h * TS * s);
   Object.assign(R, { cv: c, ctx: c.getContext('2d'), cam: { x: bx.x * TS, y: bx.y * TS, z: s }, vw: c.width, vh: c.height, dpr: 1, sel: -1, hover: -1, preview: null, ov: 'none', ls: 1.45 });
   try {
-    draw(); const g = R.ctx, a = A(), bg = R.dark ? 'rgba(20,26,29,.92)' : 'rgba(255,255,255,.94)', F = (w, px) => `${w} ${px}px "BIZ UDPGothic",sans-serif`;
+    draw(); if (bare) return c; const g = R.ctx, a = A(), bg = R.dark ? 'rgba(20,26,29,.92)' : 'rgba(255,255,255,.94)', F = (w, px) => `${w} ${px}px "BIZ UDPGothic",sans-serif`;
     const k = Math.max(1, c.width / 1500), cw = c.width / k, chh = c.height / k; g.setTransform(k, 0, 0, k, 0, 0); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
     g.font = F(700, 34); const tw = Math.max(g.measureText(S.name).width, 260);
     g.fillStyle = bg; g.beginPath(); g.roundRect(24, 24, tw + 48, 104, 12); g.fill();
