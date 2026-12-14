@@ -505,7 +505,7 @@ function tick() {
   checkMissions(); tipTriggers();
   S.hist.push({ m: S.month, pop: D.tot.pop, net: Math.round(D.fin.net), funds: Math.round(S.funds), jobs: D.tot.jobs }); if (S.hist.length > 600) S.hist.shift();
   if (S.approval < 20 && D.tot.pop > 500) { S.lowAp++; if (S.lowAp === 6) HOOK.tip('recall'); if (S.lowAp >= 12) { S.lowAp = 0; S.recalls = (S.recalls || 0) + 1; S.approval = 45; chron('リコールが成立し、首長が交代');
-    const msg = `支持率20%未満が1年続き、住民投票で解職が決まりました。新しい首長のもとで支持率は45%から再スタートしますが、総合点から${fmtN0(RECALL_PENALTY)}点が引かれます（${S.recalls}回目）。`;
+    const msg = `支持率20%未満が1年続き、住民投票で解職が決まりました。新しい首長のもとで支持率は45%から再スタートしますが、${S.diff === 'easy' ? '「かんたん」なので総合点は減りません' : `総合点から${fmtN0(RECALL_PENALTY)}点が引かれます`}（${S.recalls}回目）。`;
     if (DF().go) HOOK.gameover('リコール成立', msg); else HOOK.toast('リコール成立', msg); } } else S.lowAp = 0;
   if (S.funds < -300000 && !S.events.saisei && DF().go) { S.events.saisei = 1; HOOK.gameover('財政再生団体に', '資金不足が30億円を超え、国の管理下で財政再建を進めることになりました。続けて遊ぶこともできます。'); }
   D.ver++;
@@ -710,7 +710,7 @@ const RECALL_PENALTY = 3000; const fmtN0 = v => Math.round(v).toLocaleString();
 function apAvg() { const h = S.apHist || []; return h.length ? h.reduce((a, b) => a + b, 0) / h.length : S.approval; }
 function score() { const t = D.tot; const ms = MISSIONS.filter(m => S.missions[m.id]).length;
   // 資金は「資金−地方債残高」で数える（借金して貯めても点は増えない）
-  const parts = { pop: t.pop, jobs: Math.round(t.jobs * 0.5), ap: Math.round(apAvg() * 50), ms: ms * 1000, money: Math.round(Math.max(0, S.funds - debtTotal()) / 200), recall: -(S.recalls || 0) * RECALL_PENALTY };
+  const parts = { pop: t.pop, jobs: Math.round(t.jobs * 0.5), ap: Math.round(apAvg() * 50), ms: ms * 1000, money: Math.round(Math.max(0, S.funds - debtTotal()) / 200), recall: S.diff === 'easy' ? 0 : -(S.recalls || 0) * RECALL_PENALTY };
   return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts, ms }; }
 function fmtMoney(v) { const s = v < 0 ? '−' : ''; v = Math.abs(v); if (v >= 10000) return s + (v / 10000).toFixed(v >= 100000 ? 0 : 1) + '億円'; return s + Math.round(v).toLocaleString() + '万円'; }
 if (typeof module !== 'undefined') module.exports = {};
