@@ -230,7 +230,7 @@ function nextStep() {
   if (D.dem.r > 0.3 && t.empty < 10) return ['住宅地を広げよう', '住宅の需要が高いのに空き区画がありません。', 'z1'];
   if (D.dem.c > 0.3 && !S.zone.some((z, i) => z === 3 && !S.lvl[i])) return ['商業地を広げよう', '商業の需要が高まっています。', 'z3'];
   if (D.dem.i > 0.3 && !S.zone.some((z, i) => z === 5 && !S.lvl[i])) return ['工業地を広げよう', '工業の需要が高まっています。出口に近い場所へ。', 'z5'];
-  const m = MISSIONS.find(m => !S.missions[m.id]); return m ? ['つぎの目標', m.t, 'tab:ms'] : null;
+  const m = myMissions().find(m => !S.missions[m.id]); return m ? ['つぎの目標', m.t, 'tab:ms'] : null;
 }
 function renderGuide() {
   const g = $('#guide'); const s = U.guideOff || tutOn() ? null : nextStep();
@@ -381,12 +381,12 @@ function panelNeighbors() {
   return h;
 }
 function resultText() { const sc = score(), t = D.tot;
-  return `ゼロからの街【${S.name}】地形番号 ${S.seed}・${DF().name}\n${yearOf(S.month)}年${S.month % 12 + 1}月時点\n人口 ${fmtN(t.pop)}人／雇用 ${fmtN(t.jobs)}人／資金 ${fmtMoney(S.funds)}（地方債 ${fmtMoney(debtTotal())}）／支持率 ${Math.round(S.approval)}%\n目標達成 ${sc.ms}/${MISSIONS.length}\n総合点 ${fmtN(sc.total)}点`; }
+  return `ゼロからの街【${S.name}】地形番号 ${S.seed}・${DF().name}\n${yearOf(S.month)}年${S.month % 12 + 1}月時点\n人口 ${fmtN(t.pop)}人／雇用 ${fmtN(t.jobs)}人／資金 ${fmtMoney(S.funds)}（地方債 ${fmtMoney(debtTotal())}）／支持率 ${Math.round(S.approval)}%\n目標達成 ${sc.ms}/${myMissions().length}\n総合点 ${fmtN(sc.total)}点`; }
 function panelMissions() {
-  const done = MISSIONS.filter(m => S.missions[m.id]).length; const sc = score();
+  const done = myMissions().filter(m => S.missions[m.id]).length; const sc = score();
   return `<h3>総合点</h3><div class="stat" style="margin-bottom:8px"><b class="num" style="font-size:28px">${fmtN(sc.total)}点</b><small>人口 ${fmtN(sc.parts.pop)}＋雇用×0.5 ${fmtN(sc.parts.jobs)}＋支持率（直近12か月平均）×50 ${fmtN(sc.parts.ap)}＋目標×1,000 ${fmtN(sc.parts.ms)}＋（資金−地方債）÷200 ${fmtN(sc.parts.money)}${sc.parts.recall ? `　リコール ${fmtN(sc.parts.recall)}` : ''}</small><small>地形番号 ${S.seed}・${esc(DF().name)}（同じ番号・難易度で友達と勝負できます）</small></div>
   <div class="row"><button id="copyRes" class="primary">結果をコピー</button></div><pre id="resTxt" hidden style="white-space:pre-wrap;font-size:13px;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px"></pre>
-  <h3>目標 ${done} ／ ${MISSIONS.length}</h3><ul class="ms">${MISSIONS.map(m => { const d = S.missions[m.id]; return `<li class="${d ? 'done' : ''}"><span class="ck">${d ? '✓' : ''}</span><span>${esc(m.t)}</span><small>${d ? `${yearOf(d - 1)}年` : m.r ? '補助 ' + fmtMoney(m.r) : ''}</small></li>`; }).join('')}</ul>
+  <h3>目標 ${done} ／ ${myMissions().length}</h3><ul class="ms">${myMissions().map(m => { const d = S.missions[m.id]; return `<li class="${d ? 'done' : ''}"><span class="ck">${d ? '✓' : ''}</span><span>${esc(m.t)}</span><small>${d ? `${yearOf(d - 1)}年` : m.r ? '補助 ' + fmtMoney(m.r) : ''}</small></li>`; }).join('')}</ul>
   <h3>まちの年表</h3>${(S.chron || []).length ? `<ol class="chron">${S.chron.slice().reverse().map(c => `<li><span class="num">${yearOf(c.m)}年${c.m % 12 + 1}月</span>${esc(chronText(c))}</li>`).join('')}</ol>` : '<p class="locked">まだ出来事がありません。</p>'}
   <h3>遊び方のヒント</h3><ol class="help"><li>標高・浸水リスク表示で、平らで水につかりにくい場所を探して役場を建てる。</li><li>役場から地図の端の隣町まで道路をつなぐ。東郷市は大きな通勤先。</li><li>道路沿い（3マス以内）に住宅地を指定。水が足りなければ井戸を。</li><li>人が増えたら商業・工業・学校。需要メーターを見ながら。</li><li>財政タブと近隣タブで、税・借金・広域連携を調整。</li></ol>`;
 }
@@ -420,15 +420,40 @@ function closeSide() { $('#side').classList.remove('open'); }
 
 /* ---------- 新しいゲーム・メニュー ---------- */
 function drawPreview(cv, seed) {
+  const st0 = R.style; R.style = 'topo'; try { drawPreview0(cv, seed); } finally { R.style = st0; } // 起伏がわかるよう地形図の色で
+}
+function drawPreview0(cv, seed) {
   const t = genTerrain(seed), g = cv.getContext('2d'), img = g.createImageData(W, H), saveT = T; T = t;
   for (let i = 0; i < N; i++) { let c; if (t.water[i] === 2) c = hex2rgb(P().sea); else if (t.water[i] === 1) c = hex2rgb(P().river); else { c = landColor(t.elev[i]); if (t.forest[i]) c = lerpC(c, hex2rgb(P().tree), 0.35); if (t.flood[i] > 0.4) c = lerpC(c, [80, 150, 210], 0.25); }
     img.data.set([...c, 255], i * 4); }
   T = saveT; const s = document.createElement('canvas'); s.width = W; s.height = H; s.getContext('2d').putImageData(img, 0, 0);
-  cv.width = W * 4; cv.height = H * 4; g.imageSmoothingEnabled = false; g.drawImage(s, 0, 0, cv.width, cv.height);
+  cv.width = W * 4; cv.height = H * 4; g.imageSmoothingEnabled = true; g.drawImage(s, 0, 0, cv.width, cv.height);
 }
-function newGameDialog() {
-  const seed0 = (Math.random() * 1e6) | 0;
-  modal(`<h2>新しい街をつくる</h2><p>北に山地、南に海。1本の川が平野を流れる、まだ何もない土地です。青みがかった所は浸水しやすい低地、緑の点は森林。</p>
+// 新しい街：①どんな土地？ ②どんな街にしたい？ のアンケートのあと、名前・難易度を決める
+function newGameDialog(pre) {
+  const st = Object.assign({ type: null, theme: null }, pre || {}), n0 = (Math.random() * 1e6) | 0;
+  const back = S ? '<button data-close>キャンセル</button>' : '<button id="ngBack">タイトルにもどる</button>';
+  const bindBack = el => { const bk = el.querySelector('#ngBack'); if (bk) bk.onclick = () => { closeModal(); titleScreen(); }; };
+  if (st.type === null) { // ① 土地
+    modal(`<p class="cat">質問 1 ／ 2</p><h2>どんな土地に街をつくる？</h2><p>地形によって、得意なことと苦手なことが変わります。</p>
+      <div class="qgrid">${TTYPES.map((t, k) => `<button class="qcard" data-ty="${k}"><canvas data-pv="${k}"></canvas><b>${esc(t.n)}</b><small>${esc(t.d)}</small></button>`).join('')}
+      <button class="qcard qany" data-ty="-1"><span class="qbig">？</span><b>おまかせ</b><small>どれかをランダムに選びます。</small></button></div>
+      <div class="choices">${back}</div>`, el => {
+      el.querySelectorAll('canvas[data-pv]').forEach(cv => drawPreview(cv, +cv.dataset.pv * 1e6 + n0));
+      el.querySelectorAll('[data-ty]').forEach(bn => bn.onclick = () => { let k = +bn.dataset.ty; if (k < 0) k = (Math.random() * TTYPES.length) | 0; closeModal(); newGameDialog({ type: k, n: n0 }); });
+      bindBack(el);
+    }); return;
+  }
+  if (st.theme === null) { // ② テーマ
+    modal(`<p class="cat">質問 2 ／ 2</p><h2>どんな街にしたい？</h2><p>選んだテーマに合わせた目標が1つ加わり、少しだけ有利になります。あとから方針を変えてもかまいません。</p>
+      <div class="qlist">${THEMES.map(t => `<button class="qcard qrow" data-th="${t.k}"><b>${esc(t.n)}</b><small>${esc(t.d)}</small></button>`).join('')}</div>
+      <div class="choices"><button id="qPrev">ひとつ前へ</button>${back}</div>`, el => {
+      el.querySelectorAll('[data-th]').forEach(bn => bn.onclick = () => { closeModal(); newGameDialog({ ...st, theme: bn.dataset.th }); });
+      el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog(); }; bindBack(el);
+    }); return;
+  }
+  const TT = TTYPES[st.type], TH = THEMES.find(t => t.k === st.theme), seed0 = st.type * 1e6 + (st.n ?? n0);
+  modal(`<h2>街の設定</h2><p class="qsum"><span>${esc(TT.n)}</span><span>${esc(TH.n)}</span></p>
     <canvas id="preview"></canvas>
     <div class="row" style="margin-top:8px;align-items:end"><button id="reroll">別の地形にする</button><div class="field" style="margin:0;flex:1"><label for="seedIn">地形番号（友達と同じ番号なら同じ地図）</label><input id="seedIn" inputmode="numeric" value="${seed0}"></div></div>
     <div class="field"><label for="nm">まちの名前</label><input id="nm" value="あさひ町" maxlength="16"></div>
@@ -437,17 +462,17 @@ function newGameDialog() {
       <label><input type="radio" name="df" value="normal">ふつう<br><small>資金60億円</small></label>
       <label><input type="radio" name="df" value="hard">むずかしい<br><small>資金30億円・災害多め</small></label></div></div>
     <label class="chk"><input type="checkbox" id="tutChk" ${(() => { try { return localStorage.getItem('zk-tut') ? '' : 'checked'; } catch (e) { return 'checked'; } })()}> チュートリアルを表示する</label>
-    <div class="choices"><button class="primary" id="go">この土地ではじめる</button>${S ? '<button data-close>キャンセル</button>' : '<button id="ngBack">タイトルにもどる</button>'}</div>`, el => {
-    const bk = el.querySelector('#ngBack'); if (bk) bk.onclick = () => { closeModal(); titleScreen(); };
+    <div class="choices"><button class="primary" id="go">この土地ではじめる</button><button id="qPrev">質問にもどる</button>${back}</div>`, el => {
     let seed = seed0; const pv = el.querySelector('#preview'); drawPreview(pv, seed);
-    const si = el.querySelector('#seedIn');
-    el.querySelector('#reroll').onclick = () => { seed = (Math.random() * 1e6) | 0; si.value = seed; drawPreview(pv, seed); };
-    si.oninput = () => { const v = parseInt(si.value.replace(/[^0-9]/g, ''), 10); if (v >= 0 && v < 1e9) { seed = v; drawPreview(pv, seed); } };
-    el.querySelector('#go').onclick = () => { $('#title').hidden = true; const nm = el.querySelector('#nm').value.trim() || 'あさひ町'; const df = el.querySelector('input[name=df]:checked').value, tu = el.querySelector('#tutChk').checked; closeModal(); startNew(seed, nm, df, tu); };
+    const si = el.querySelector('#seedIn'), sum = el.querySelector('.qsum span');
+    el.querySelector('#reroll').onclick = () => { seed = Math.floor(seed / 1e6) * 1e6 + ((Math.random() * 1e6) | 0); si.value = seed; drawPreview(pv, seed); };
+    si.oninput = () => { const v = parseInt(si.value.replace(/[^0-9]/g, ''), 10); if (v >= 0 && v < 1e9) { seed = v; drawPreview(pv, seed); sum.textContent = ttypeOf(seed).n; } };
+    el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog({ type: st.type, n: st.n }); }; bindBack(el);
+    el.querySelector('#go').onclick = () => { $('#title').hidden = true; const nm = el.querySelector('#nm').value.trim() || 'あさひ町'; const df = el.querySelector('input[name=df]:checked').value, tu = el.querySelector('#tutChk').checked; closeModal(); startNew(seed, nm, df, tu, st.theme); };
   });
 }
-function startNew(seed, name, diff, tut) {
-  newState(seed, name, undefined, diff); U.undo = []; updUndo(); U.guideOff = false; afterLoad(); const r = T.riverPath[Math.floor(T.riverPath.length * 0.55)]; centerOn(r % W, (r / W) | 0, fitZoom() * 1.6);
+function startNew(seed, name, diff, tut, theme) {
+  newState(seed, name, undefined, diff, theme); U.undo = []; updUndo(); U.guideOff = false; afterLoad(); const r = T.riverPath[Math.floor(T.riverPath.length * 0.55)]; centerOn(r % W, (r / W) | 0, fitZoom() * 1.6);
   S.tut = tut ? 0 : -1; setSpeed(tut ? 0 : 1); if (!tut) HOOK.tip('start'); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = '';
   setTool('inspect');
 }
@@ -462,8 +487,8 @@ function titleScreen() {
   if (sv) { const pop = sv.hist && sv.hist.length ? sv.hist[sv.hist.length - 1].pop : 0;
     main.innerHTML = `つづきから<small>${esc(sv.name)}・${yearOf(Math.max(0, (sv.month || 1) - 1))}年・人口 ${fmtN(pop)}人</small>`; nw.hidden = false; }
   else { main.textContent = 'はじめる'; nw.hidden = true; }
-  main.onclick = () => { el.hidden = true; if (sv && loadSaved()) { setSpeed(0); toast('前回の続きから', '一時停止中です。▶ で再開します。'); } else newGameDialog(); };
-  nw.onclick = () => { el.hidden = true; newGameDialog(); };
+  main.onclick = () => { if (sv && loadSaved()) { el.hidden = true; setSpeed(0); toast('前回の続きから', '一時停止中です。▶ で再開します。'); } else newGameDialog(); };
+  nw.onclick = () => newGameDialog();
   $('#ttHow').onclick = help;
   el.hidden = false;
 }

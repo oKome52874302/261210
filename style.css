@@ -265,3 +265,15 @@ body.tutoring #toasts{top:auto;bottom:84px}
 #title .tbtns button{min-height:50px;font-size:17px;border-radius:14px}
 #title .tbtns button.primary{min-height:56px;font-size:19px}
 #title .tbtns small{display:block;font-size:12px;font-weight:400;opacity:.8;margin-top:2px}
+
+/* 最初のアンケート */
+.qgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:12px 0}
+.qlist{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.qcard{display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:4px;padding:8px;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);cursor:pointer;min-height:44px;font:inherit}
+.qcard:hover,.qcard:focus-visible{border-color:var(--ink);background:var(--chip)}
+.qcard canvas{width:100%;aspect-ratio:4/3;border-radius:8px;display:block;background:var(--sea)}
+.qcard b{font-size:15px;padding:2px 2px 0}.qcard small{font-size:12px;line-height:1.45;color:var(--mute);padding:0 2px 2px}
+.qcard.qrow{padding:12px 14px}
+.qany .qbig{display:grid;place-items:center;aspect-ratio:4/3;border-radius:8px;background:var(--chip);font-size:40px;font-weight:700;color:var(--mute)}
+.qsum{display:flex;gap:6px;flex-wrap:wrap}.qsum span{background:var(--chip);border-radius:999px;padding:3px 10px;font-size:13px;font-weight:700}
+#title:has(~ #modal:not([hidden])) .tcard{visibility:hidden}

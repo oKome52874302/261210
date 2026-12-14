@@ -24,23 +24,34 @@ function bfsDist(srcTest, passTest) {
   return d;
 }
 
+// 地形の種類（地形番号の百万の位で決まる。0〜999999は今までどおりの「海と川の平野」）
+const TTYPES = [
+  { k: 'std', n: '海と川の平野', d: '北に山、南に海。川が平野を流れる、いちばん素直な土地。' },
+  { k: 'port', n: '海辺の港町', d: '海が近く、平地は細長い。港や海の幸を生かせるが、高潮に注意。', coast: 0.5, seaP: 0.27 },
+  { k: 'basin', n: '山あいの盆地', d: '四方を山に囲まれた、海のない平らな土地。港はつくれず、川は南の谷から流れ出ていく。', basin: true },
+  { k: 'river', n: '大河の平野', d: '太い川がゆったり流れる、広くて平らな土地。そのぶん浸水しやすい。', tilt: 0.55, wide: true, plain: 22 },
+  { k: 'hills', n: '丘の多い土地', d: '起伏の多い丘陵地。浸水には強いが、坂が多く道づくりに工夫がいる。', hill: 1 },
+];
+const ttypeOf = seed => TTYPES[Math.floor(seed / 1e6) % TTYPES.length] || TTYPES[0];
 function genTerrain(seed) {
-  const rng = mulberry32(seed * 7919 + 13);
+  const rng = mulberry32(seed * 7919 + 13), TP = ttypeOf(seed);
   const e = new Float32Array(N);
-  const tilt = 0.85 + rng() * 0.3, cx = rng();
+  const tilt = (0.85 + rng() * 0.3) * (TP.tilt ? TP.tilt / 0.85 : 1), cx = rng();
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     let v = fbm(x / 30, y / 30, seed) * 0.55 + fbm(x / 9, y / 9, seed + 7, 3) * 0.035;
     v += (1 - y / H) * 0.6 * tilt;
-    const coast = 0.66 + 0.14 * (fbm(x / 22, 3.7, seed + 3, 3) - 0.5) * 2 + 0.06 * Math.sin((x / W + cx) * 6.28);
-    if (y / H > coast) v -= (y / H - coast) * 1.6;
+    if (TP.hill) v += (fbm(x / 13, y / 13, seed + 21, 4) - 0.5) * 0.34;
+    if (TP.basin) { const ex = Math.min(x, W - 1 - x) / (W / 2), ey = Math.min(y, H - 1 - y) / (H / 2), ed = Math.min(ex, ey); v += Math.pow(1 - Math.min(1, ed / 0.55), 2) * 0.75 - (1 - y / H) * 0.35; }
+    const coast = (TP.coast || 0.66) + 0.14 * (fbm(x / 22, 3.7, seed + 3, 3) - 0.5) * 2 + 0.06 * Math.sin((x / W + cx) * 6.28);
+    if (!TP.basin && y / H > coast) v -= (y / H - coast) * 1.6;
     e[y * W + x] = v;
   }
   let mn = Infinity, mx = -Infinity; for (let i = 0; i < N; i++) { mn = Math.min(mn, e[i]); mx = Math.max(mx, e[i]); }
   for (let i = 0; i < N; i++) e[i] = (e[i] - mn) / (mx - mn);
-  const sorted = Array.from(e).sort((a, b) => a - b); const SEA = sorted[Math.floor(N * 0.17)];
+  const sorted = Array.from(e).sort((a, b) => a - b); const SEA = sorted[Math.floor(N * (TP.basin ? 0.03 : TP.seaP || 0.17))];
   // 海：南端から連結した低地
   const water = new Uint8Array(N);
-  { const q = []; for (let x = 0; x < W; x++) { const i = (H - 1) * W + x; if (e[i] < SEA) { water[i] = 2; q.push(i); } }
+  if (!TP.basin) { const q = []; for (let x = 0; x < W; x++) { const i = (H - 1) * W + x; if (e[i] < SEA) { water[i] = 2; q.push(i); } }
     while (q.length) { const i = q.pop(), x = i % W, y = (i / W) | 0;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (!water[j] && e[j] < SEA) { water[j] = 2; q.push(j); } } } }
   // 標高をメートルに：低地は平らに、山地は急に（べき乗カーブ）
@@ -73,7 +84,8 @@ function genTerrain(seed) {
   for (const i of riverPath) { re = Math.min(re, e[i]); e[i] = Math.max(-0.5, re - 0.35); re = e[i]; }
   for (let k = 0; k < riverPath.length; k++) {
     const i = riverPath[k]; water[i] = 1;
-    if (k > riverPath.length * 0.5) { const j = i + 1; if (i % W < W - 1 && !water[j]) { water[j] = 1; e[j] = Math.min(e[j], e[i]); } }
+    if (k > riverPath.length * (TP.wide ? 0.12 : 0.5)) { const j = i + 1; if (i % W < W - 1 && !water[j]) { water[j] = 1; e[j] = Math.min(e[j], e[i]); } }
+    if (TP.wide && k > riverPath.length * 0.4) for (const j of [i - 1, i + 2]) if (j >= 0 && j < N && Math.abs((j % W) - (i % W)) <= 2 && !water[j]) { water[j] = 1; e[j] = Math.min(e[j], e[i]); }
   }
   // 谷（氾濫原）を刻む：川からの距離に応じて川面の高さに寄せる。川沿い1マスは自然堤防、離れると段丘
   const dRiv0 = bfsDist(i => water[i] === 1, i => water[i] !== 2);
@@ -82,10 +94,10 @@ function genTerrain(seed) {
     for (let h = 0; h < q.length; h++) { const i = q[h], x = i % W, y = (i / W) | 0;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (!seen[j]) { seen[j] = 1; rElev[j] = rElev[i]; q.push(j); } } } }
   for (let i = 0; i < N; i++) {
-    if (water[i]) continue; const d = dRiv0[i]; if (d > 14) continue;
+    if (water[i]) continue; const d = dRiv0[i], PL = TP.plain || 14; if (d > PL) continue;
     const terrace = (hash2((i % W) >> 3, (i / W | 0) >> 3, seed + 9) > 0.5 ? 7 : 0);
-    const target = Math.max(0.8, rElev[i] + 1.2 + 0.45 * d + (d > 7 ? terrace : 0) + (d === 1 ? 1.6 : 0));
-    const k = Math.pow(1 - d / 15, 1.2);
+    const target = Math.max(0.8, rElev[i] + 1.2 + (TP.plain ? 0.3 : 0.45) * d + (d > 7 ? terrace : 0) + (d === 1 ? 1.6 : 0));
+    const k = Math.pow(1 - d / (PL + 1), 1.2);
     if (e[i] > target) e[i] = e[i] * (1 - k) + target * k;
   }
   // 派生量

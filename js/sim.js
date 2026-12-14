@@ -14,15 +14,16 @@ const DIFF = {
   hard: { name: 'むずかしい', funds: 300000, dis: 1.3, go: true, water: 500, grant: 0.85, cap: 0.82 },
 };
 const DF = () => (S && DIFF[S.diff]) || DIFF.normal;
-function newState(seed, name, funds, diff) {
+function newState(seed, name, funds, diff, theme) {
   T = genTerrain(seed);
   S = {
     v: 1, seed, name, month: 0, funds: funds ?? DIFF[diff || 'normal'].funds, diff: diff || 'normal', yearStart: { pop: 0, funds: funds ?? DIFF[diff || 'normal'].funds }, rates: { res: 6, prop: 1.4, corp: 6 },
     road: new Uint8Array(N), rail: new Uint8Array(N), zone: new Uint8Array(N), lvl: new Uint8Array(N), levee: new Uint8Array(N), cleared: new Uint8Array(N),
     facs: [], bonds: [], neighbors: NEIGHBOR_TPL.map(n => ({ ...n })), agree: {}, tips: {}, missions: {}, hist: [], log: [], events: {},
-    econ: { phase: rnd() * 6.28, index: 1 }, born: new Uint16Array(N), towns: [], names: {}, bus: [], chron: [], pins: [], approval: 60, grant: 0, streak: 0, lowAp: 0, promise: null, boost: {}, fid: 1,
+    econ: { phase: rnd() * 6.28, index: 1 }, born: new Uint16Array(N), towns: [], names: {}, bus: [], chron: [], pins: [], theme: theme || 'free', approval: 60, grant: 0, streak: 0, lowAp: 0, promise: null, boost: {}, fid: 1,
   };
   placeStubs();
+  if (S.theme === 'ind') S.boost.factory = 300;
   initDerived();
 }
 function placeStubs() {
@@ -33,14 +34,17 @@ function placeStubs() {
     if (nb.edge === 'W') for (let o = 0; o < 40; o++) for (const s of [1, -1]) pts.push([0, Math.round(H * 0.5) + o * s, 1, 0]);
     if (nb.edge === 'N') for (let o = 0; o < 40; o++) for (const s of [1, -1]) pts.push([rx + 5 + o * s, 0, 0, 1]);
     if (nb.edge === 'NE') for (let o = 0; o < 40; o++) for (const s of [1, -1]) pts.push([Math.round(W * 0.86) + o * s, 0, 0, 1]);
-    for (const [x, y, dx, dy] of pts) {
-      if (x < 0 || y < 0 || x >= W || y >= H) continue;
-      let ok = true; const st = [];
-      for (let k = 0; k < 4; k++) { const i = (y + dy * k) * W + x + dx * k; if (T.water[i] || T.slopeP[i] > 30 || S.road[i]) { ok = false; break; } st.push(i); }
-      if (!ok) continue;
-      nb.stub = st.slice(0, 3); nb.ex = x; nb.ey = y; nb.dx = dx; nb.dy = dy;
-      for (const i of nb.stub) { S.road[i] = 1; S.cleared[i] = 1; }
-      break;
+    for (const lim of [30, 80, 1e9]) { // 急な山しかないとき（盆地など）は、峠道として傾斜の条件をゆるめる
+      for (const [x, y, dx, dy] of pts) {
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        let ok = true; const st = [];
+        for (let k = 0; k < 4; k++) { const i = (y + dy * k) * W + x + dx * k; if (T.water[i] || T.slopeP[i] > lim || S.road[i]) { ok = false; break; } st.push(i); }
+        if (!ok) continue;
+        nb.stub = st.slice(0, 3); nb.ex = x; nb.ey = y; nb.dx = dx; nb.dy = dy;
+        for (const i of nb.stub) { S.road[i] = 1; S.cleared[i] = 1; }
+        break;
+      }
+      if (nb.stub) break;
     }
   }
 }
@@ -205,7 +209,7 @@ function computeFields() {
     if (D.accDist[i] <= 3) s += 0.14;
     s += Math.min(0.5, Math.log1p(D.central[i] / 5) * 0.14);
     s += Math.min(0.3, Math.log1p(D.popNear[i] / 4) * 0.14);
-    s += cv.station[i] * 0.25 + cv.bus[i] * 0.07 + cv.park[i] * 0.12 + cv.school[i] * 0.08 + cv.hospital[i] * 0.05 + cv.police[i] * 0.06 + cv.fire[i] * 0.03;
+    s += cv.station[i] * (S.theme === 'rail' ? 0.37 : 0.25) + cv.bus[i] * 0.07 + cv.park[i] * 0.12 + cv.school[i] * 0.08 + cv.hospital[i] * 0.05 + cv.police[i] * 0.06 + cv.fire[i] * 0.03;
     if (T.dSea[i] <= 4) s += 0.06;
     s -= floodEff(i) * 0.3 + D.pol[i] * 0.6 + Math.min(0.2, T.slopeP[i] / 100) + wasteP;
     s = clamp(s, 0, 1.5); D.lv[i] = s;
@@ -259,6 +263,7 @@ function computeDemand() {
   if (ok) {
     r = clamp((t.jobs + outCap - workers) / Math.max(150, workers * 0.25), -1, 1);
     if (conn.length) r += 0.12;
+    if (S.theme === 'bed') r += 0.08;
     r -= (S.rates.res - 6) * 0.1 + (S.rates.prop - 1.4) * 0.22;
     D.svc = (avgCovOverPop('school') + avgCovOverPop('hospital') + avgCovOverPop('police') + avgCovOverPop('fire') + avgCovOverPop('park')) / 5; r += D.svc * 0.25; // 公共サービスが整った街には人が集まる
     r += (S.approval - 50) / 250;
@@ -266,11 +271,11 @@ function computeDemand() {
     if (D.util.waterShort) r = Math.min(r, -0.3);
   }
   // 商業：ハフモデル（最寄品 λ=3、買回品 λ=1.5）
-  const A = t.jc + 20 + (S.boost.shop > S.month ? 60 : 0) + S.facs.filter(f => f.t === 'michinoeki' && f.conn).length * 40;
+  const A = t.jc + 20 + (S.theme === 'trade' ? 40 : 0) + (S.boost.shop > S.month ? 60 : 0) + S.facs.filter(f => f.t === 'michinoeki' && f.conn).length * 40;
   let r1 = 0, r2 = 0; for (const nb of S.neighbors) { const k = nb.conn ? 1 : 0.35; r1 += k * nb.retail / Math.pow(nb.dist, 3); r2 += k * nb.retail / Math.pow(nb.dist, 1.5); }
   const s1 = (A / 3.4) / (A / 3.4 + r1), s2 = (A / 1.84) / (A / 1.84 + r2); const share = 0.6 * s1 + 0.4 * s2;
   let inflow = 0; for (const nb of conn) inflow += nb.pop * 0.4 * (A / Math.pow(nb.dist, 1.5)) / (A / Math.pow(nb.dist, 1.5) + nb.retail / 1.84);
-  const tour = (S.agree.tour ? 900 : 0) + S.facs.filter(f => f.t === 'michinoeki' && f.conn).length * 500 * (conn.length ? 1 : 0);
+  const tour = (S.theme === 'tour' && conn.length ? 400 : 0) + (S.agree.tour ? 900 : 0) + S.facs.filter(f => f.t === 'michinoeki' && f.conn).length * 500 * (conn.length ? 1 : 0);
   const reqC = (pop * share + inflow + tour) * 0.12 * (0.85 + 0.15 * e);
   D.localShare = pop > 0 ? share : 0; D.reqC = reqC;
   let c = ok ? clamp((reqC - t.jc) / Math.max(12, t.jc * 0.3), -1, 1) - (S.rates.corp - 6) * 0.05 : 0;
@@ -477,14 +482,17 @@ function neighborEvents() {
 }
 
 /* ---------- ミッション ---------- */
+function myMissions() { return MISSIONS.filter(m => !m.theme || m.theme === S.theme); }
 function checkMissions() {
   const t = D.tot, chk = {
     hall: hasHall(), link: S.neighbors.some(n => n.conn), p500: t.pop >= 500, water: S.facs.some(f => (f.t === 'well' || f.t === 'waterworks') && f.conn) || !!S.agree.water,
     school: S.facs.some(f => f.t === 'school' && f.conn), p2000: t.pop >= 2000, agree: Object.values(S.agree).some(Boolean), local: t.pop > 300 && D.localShare >= 0.5,
     p5000: t.pop >= 5000, black: S.streak >= 12, rail: D.railLinks.size > 0, daynight: t.pop >= 3000 && D.flow.dayNight >= 1, p10000: t.pop >= 10000,
     fin: t.pop >= 5000 && D.fiscalIdx >= 0.8, p30000: t.pop >= 30000, p40000: t.pop >= 40000,
+    th_bed: t.pop >= 15000 && t.popLow / t.pop >= 0.4, th_ind: t.ji >= 2000, th_trade: t.pop >= 5000 && D.localShare >= 0.7,
+    th_tour: S.facs.some(f => f.t === 'michinoeki' && f.conn) && S.facs.filter(f => (f.t === 'park' || f.t === 'bigpark') && f.conn).length >= 3, th_rail: S.facs.filter(f => f.t === 'station' && f.active).length >= 3,
   };
-  for (const m of MISSIONS) if (!S.missions[m.id] && chk[m.id]) { S.missions[m.id] = S.month + 1; S.funds += m.r; HOOK.toast('達成: ' + m.t, m.r ? `国・県の補助金 ${fmtMoney(m.r)} を受け取った` : 'つぎの目標へ'); }
+  for (const m of myMissions()) if (!S.missions[m.id] && chk[m.id]) { S.missions[m.id] = S.month + 1; S.funds += m.r; HOOK.toast('達成: ' + m.t, m.r ? `国・県の補助金 ${fmtMoney(m.r)} を受け取った` : 'つぎの目標へ'); }
 }
 
 /* ---------- 1か月進める ---------- */
@@ -708,7 +716,7 @@ function deserialize(o) {
 }
 const RECALL_PENALTY = 3000; const fmtN0 = v => Math.round(v).toLocaleString();
 function apAvg() { const h = S.apHist || []; return h.length ? h.reduce((a, b) => a + b, 0) / h.length : S.approval; }
-function score() { const t = D.tot; const ms = MISSIONS.filter(m => S.missions[m.id]).length;
+function score() { const t = D.tot; const ms = myMissions().filter(m => S.missions[m.id]).length;
   // 資金は「資金−地方債残高」で数える（借金して貯めても点は増えない）
   const parts = { pop: t.pop, jobs: Math.round(t.jobs * 0.5), ap: Math.round(apAvg() * 50), ms: ms * 1000, money: Math.round(Math.max(0, S.funds - debtTotal()) / 200), recall: S.diff === 'easy' ? 0 : -(S.recalls || 0) * RECALL_PENALTY };
   return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts, ms }; }
