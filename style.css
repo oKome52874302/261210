@@ -372,3 +372,10 @@ body.tutoring #toasts{top:auto;bottom:84px}
 @media (orientation:landscape) and (max-height:500px){
   #toasts{top:auto;bottom:52px;right:60px;left:auto;width:min(300px,45%)}
 }
+
+/* 警告の⚠️（地図の左上） */
+#warnChip{position:absolute;left:12px;top:12px;z-index:3;display:flex;align-items:center;gap:6px;max-width:min(360px,calc(100% - 90px));min-height:40px;border-radius:20px;padding:0 14px;font-size:14px;font-weight:700;color:light-dark(#b3261e,#f6aea9);background:light-dark(#fdecea,#3b1f1d);border:1.5px solid light-dark(#d93025,#e46962);box-shadow:0 3px 12px rgba(0,0,0,.15);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;animation:pop .2s}
+#warnChip small{font-weight:400;font-size:12px;color:light-dark(#5f6368,#bdc1c6)}
+#warnChip[hidden]{display:none}
+@media (max-width:900px){#warnChip{top:auto;bottom:62px;left:8px;max-width:calc(100% - 80px)} body:has(#toasts .toast) #warnChip{display:none}}
+@media (orientation:landscape) and (max-height:500px){#warnChip{top:auto;bottom:52px;left:8px;max-width:45%}}

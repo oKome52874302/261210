@@ -271,7 +271,11 @@ function renderGuide() {
 /* ---------- 上部バー ---------- */
 function renderTop() {
   if (!S || !D) return;
-  { const n = warnings().length, b = $('#wBadge'); if (b) { b.hidden = !n; b.textContent = n; } }
+  { const WP = ['役場', '水が足りません', '資金不足', '支持率', 'ごみ', '外とつながって', '失業', '水がぎりぎり', '機能していない'], pri = t => { const k = WP.findIndex(x => t.includes(x)); return k < 0 ? 99 : k; };
+    const ws = warnings().sort((a, b) => pri(a[0]) - pri(b[0])), n = ws.length, b = $('#wBadge'); if (b) { b.hidden = !n; b.textContent = n; }
+    // 警告があるときは地図の上に⚠️を出す（情報パネルを開いているとき・チュートリアル中は出さない）
+    const c = $('#warnChip'), open = document.body.classList.contains('dock') || $('#side').classList.contains('open');
+    if (c) { const show = n && !open && !tutOn(); c.hidden = !show; if (show) { const tx = `⚠️ ${ws[0][0]}${n > 1 ? `<small>ほか${n - 1}件</small>` : ''}`; if (c.dataset.t !== tx) { c.dataset.t = tx; c.innerHTML = tx; c.setAttribute('aria-label', `警告：${ws.map(x => x[0]).join('、')}`); } } } }
   $('#cityName').textContent = S.name; $('#date').textContent = `${yearOf(S.month)}年${S.month % 12 + 1}月`;
   $('#kFunds').textContent = fmtMoney(S.funds); $('#kFunds').className = 'num' + (S.funds < 0 ? ' down' : '');
   const n = D.fin ? D.fin.net : 0; $('#kNet').textContent = D.fin ? (n >= 0 ? '+' : '') + fmtMoney(n).replace('−', '-') + '/月' : ''; $('#kNet').className = 'num ' + (n >= 0 ? 'up' : 'down');
@@ -453,7 +457,7 @@ function bindPanel(el) {
   el.querySelectorAll('[data-goto]').forEach(x => x.onclick = () => { const nb = S.neighbors.find(n => n.id === x.dataset.goto); centerOn(nb.ex, nb.ey, Math.max(R.cam.z, 1.2)); closeSide(); });
 }
 function openSide() { $('#side').classList.add('open'); if (!document.body.classList.contains('dock')) setDock(true, true); }
-function setDock(on, temp) { document.body.classList.toggle('dock', on); $('#sideBtn').setAttribute('aria-label', on ? '情報パネルを閉じる' : '情報パネルを開く'); if (!temp) try { localStorage.setItem('zk-dock', on ? '1' : '0'); } catch (e) { } if (on) renderPanel(true); }
+function setDock(on, temp) { document.body.classList.toggle('dock', on); setTimeout(renderTop, 0); $('#sideBtn').setAttribute('aria-label', on ? '情報パネルを閉じる' : '情報パネルを開く'); if (!temp) try { localStorage.setItem('zk-dock', on ? '1' : '0'); } catch (e) { } if (on) renderPanel(true); }
 function closeSide() { $('#side').classList.remove('open'); }
 
 /* ---------- 新しいゲーム・メニュー ---------- */
@@ -680,7 +684,8 @@ function boot(data) {
   const applyStyle = () => { $('#styleBtn').textContent = '表示：' + STN[R.style] + ' ▸'; if (S) buildTerrain(); R.forestVer = null; R.dirty = true; };
   try { R.style = localStorage.getItem('zk-style') || 'web'; if (!STN[R.style]) R.style = 'web'; } catch (e) { }
   $('#styleBtn').onclick = () => { R.style = { web: 'atlas', atlas: 'topo', topo: 'web' }[R.style]; try { localStorage.setItem('zk-style', R.style); } catch (e) { } applyStyle(); }; applyStyle();
-  $('#menuBtn').onclick = menu; $('#sideBtn').onclick = () => { if (matchMedia('(min-width:901px) and (min-height:501px)').matches) setDock(!document.body.classList.contains('dock')); else $('#side').classList.toggle('open'); }; $('#sideClose').onclick = closeSide;
+  $('#menuBtn').onclick = menu; $('#sideBtn').onclick = () => { if (matchMedia('(min-width:901px) and (min-height:501px)').matches) setDock(!document.body.classList.contains('dock')); else $('#side').classList.toggle('open'); }; $('#sideClose').onclick = () => { closeSide(); renderTop(); };
+  $('#warnChip').onclick = () => { U.tab = 'ov'; renderTabs(); openSide(); renderPanel(true); renderTop(); };
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && !U.evq.length && !$('#mBody').querySelector('[data-k]') && $('#mBody').querySelector('[data-close]')) closeModal(); });
   window.claude?.hot?.snapshot?.(() => S ? { save: serialize(), cam: R.cam, tool: U.tool, tab: U.tab, speed: U.speed } : {});
   if (data && data.save) { try { deserialize(data.save); afterLoad(); Object.assign(R.cam, data.cam || {}); clampCam(); U.tab = data.tab || 'ov'; renderTabs(); setSpeed(data.speed ?? 1); } catch (e) { data = null; } }
