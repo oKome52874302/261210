@@ -262,7 +262,7 @@ function draw() {
   // 選択・ホバー・プレビュー
   if (R.preview) {
     const pv = R.preview;
-    for (const [x, y, ok] of pv.cells) { g.fillStyle = ok ? 'rgba(58,157,74,.35)' : 'rgba(214,18,126,.38)'; g.fillRect(x * TS, y * TS, TS, TS); }
+    for (const [x, y, ok] of pv.cells) { if (pv.del && !ok) continue; g.fillStyle = pv.del ? 'rgba(217,48,37,.45)' : ok ? 'rgba(58,157,74,.35)' : 'rgba(214,18,126,.38)'; g.fillRect(x * TS, y * TS, TS, TS); if (pv.del) { g.strokeStyle = '#d93025'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x * TS + 4, y * TS + 4); g.lineTo(x * TS + TS - 4, y * TS + TS - 4); g.moveTo(x * TS + TS - 4, y * TS + 4); g.lineTo(x * TS + 4, y * TS + TS - 4); g.stroke(); } }
     if (pv.fac) { const d = FDEF[pv.fac]; g.strokeStyle = pv.ok ? '#3a9d4a' : '#d6127e'; g.lineWidth = 2; g.strokeRect(pv.x * TS, pv.y * TS, d.w * TS, d.h * TS);
       if (d.r) { g.setLineDash([5, 4]); g.beginPath(); g.arc((pv.x + d.w / 2) * TS, (pv.y + d.h / 2) * TS, d.r * TS, 0, 7); g.stroke(); g.setLineDash([]); } }
   }

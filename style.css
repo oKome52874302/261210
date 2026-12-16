@@ -57,6 +57,11 @@ button:disabled{opacity:.45;cursor:not-allowed}
 #guide #gX{flex:none;width:44px;padding:0;font-size:18px;border:0}
 #routeBtn{position:absolute;right:68px;bottom:12px;font-size:13px;background:var(--panel)}
 #routeBtn[hidden]{display:none}
+#cfm{position:absolute;left:50%;transform:translateX(-50%);bottom:84px;z-index:6;display:flex;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 8px 8px 14px;box-shadow:0 6px 24px rgba(0,0,0,.18);max-width:calc(100% - 24px)}
+#cfm[hidden]{display:none}
+#cfm #cfmTxt{font-size:13px;line-height:1.4;min-width:0}
+#cfm button{min-height:44px;white-space:nowrap;font-size:15px}
+#cfm button:disabled{opacity:.45}
 #status{position:absolute;left:12px;top:96px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:13px;max-width:min(420px,calc(100% - 90px));pointer-events:none}
 #status:empty{display:none}
 #status b{font-size:15px}
@@ -321,3 +326,8 @@ body.tutoring #toasts{top:auto;bottom:84px}
   #title .tbtns{flex-direction:row;flex-wrap:wrap}#title .tbtns button{flex:1;min-height:46px}
   #title .tbtns button.primary{flex-basis:100%;min-height:50px}
 }
+
+@media (max-width:900px){#cfm{bottom:124px;left:12px;right:12px;transform:none;justify-content:flex-end}#cfm #cfmTxt{flex:1}}
+@media (orientation:landscape) and (max-height:500px){#cfm{bottom:52px;left:auto;right:60px;transform:none}}
+
+.pols{list-style:none;padding:0;margin:0 0 12px}.pols li{padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.45}.ptag{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;margin-right:6px;color:#fff}.ptag.ok{background:#1e8e3e}.ptag.ng{background:#d93025}

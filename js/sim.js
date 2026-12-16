@@ -253,7 +253,7 @@ function computeDemand() {
   const conn = S.neighbors.filter(n => n.conn);
   let outCap = 0, inLabor = 0;
   for (const nb of S.neighbors) { const rl = D.railLinks.has(nb.id); if (!nb.conn && !rl) continue; const rb = nb.conn ? (rl ? 1.6 : 1) : 0.6; // 鉄道だけでつながった市町も通勤先になる
-    outCap += nb.jobs * 0.012 * rb * (14 / Math.max(6, nb.dist)) * 0.9 * e * DF().cap; inLabor += nb.pop * 0.5 * 0.012 * rb; }
+    outCap += nb.jobs * 0.012 * rb * (14 / Math.max(6, nb.dist)) * 0.9 * e * DF().cap * (S.theme === 'bed' ? 1.5 : 1); /* ベッドタウンは隣町への通勤が主役 */ inLabor += nb.pop * 0.5 * 0.012 * rb; }
   const localFilled = Math.min(workers, t.jobs), outCommute = Math.min(workers - localFilled, outCap), unemployed = Math.max(0, workers - localFilled - outCommute);
   const inCommute = Math.min(Math.max(0, t.jobs - localFilled), inLabor);
   D.flow = { workers, localFilled, outCommute, inCommute, unemployed, unempRate: workers > 0 ? unemployed / workers : 0, dayNight: pop > 0 ? (pop + inCommute - outCommute) / pop : 1, outCap, inLabor, vacant: Math.max(0, t.jobs - localFilled - inCommute) };
@@ -275,7 +275,7 @@ function computeDemand() {
   let r1 = 0, r2 = 0; for (const nb of S.neighbors) { const k = nb.conn ? 1 : 0.35; r1 += k * nb.retail / Math.pow(nb.dist, 3); r2 += k * nb.retail / Math.pow(nb.dist, 1.5); }
   const s1 = (A / 3.4) / (A / 3.4 + r1), s2 = (A / 1.84) / (A / 1.84 + r2); const share = 0.6 * s1 + 0.4 * s2;
   let inflow = 0; for (const nb of conn) inflow += nb.pop * 0.4 * (A / Math.pow(nb.dist, 1.5)) / (A / Math.pow(nb.dist, 1.5) + nb.retail / 1.84);
-  const tour = (S.theme === 'tour' && conn.length ? 400 : 0) + (S.agree.tour ? 900 : 0) + S.facs.filter(f => f.t === 'michinoeki' && f.conn).length * 500 * (conn.length ? 1 : 0);
+  const tour = (S.theme === 'tour' && conn.length ? 400 : 0) + (S.agree.tour ? 900 : 0) + S.facs.filter(f => f.t === 'michinoeki' && f.conn).length * 500 * (conn.length ? 1 : 0) * (S.boost.tourDown > S.month ? 0.6 : 1);
   const reqC = (pop * share + inflow + tour) * 0.12 * (0.85 + 0.15 * e);
   D.localShare = pop > 0 ? share : 0; D.reqC = reqC;
   let c = ok ? clamp((reqC - t.jc) / Math.max(12, t.jc * 0.3), -1, 1) - (S.rates.corp - 6) * 0.05 : 0;
@@ -363,7 +363,7 @@ function monthlyFinance() {
   const cts = (S.bus || []).map(catchOf), share = new Map(); for (const c of cts) for (const i of c) share.set(i, (share.get(i) || 0) + 1);
   let busCost = 0; (S.bus || []).forEach((r, k) => { let c = 0;
     for (const i of cts[k]) { const z = S.zone[i], l = S.lvl[i]; if (z && l) c += (ZDEF[z].pop[l] + ZDEF[z].jobs[l] * 0.5) / share.get(i); }
-    r.riders = Math.round(c * 0.08 * (r.stops.length >= 3 ? 1 : 0.6)); r.fare = r.riders * 0.55; r.cost = 120 + r.path.length * 5; rev.fare += r.fare; busCost += r.cost; });
+    r.riders = Math.round(c * 0.08 * (r.stops.length >= 3 ? 1 : 0.6)); r.fare = r.riders * 0.55; r.cost = (120 + r.path.length * 5) * (polOn('kotsu') ? 0.5 : 1); rev.fare += r.fare; busCost += r.cost; });
   let fac = 0; for (const x of S.facs) fac += FDEF[x.t].up;
   let bond = 0; for (const b of S.bonds) bond += bondPayment(b);
   let agr = 0; for (const a of AGREEMENTS) if (S.agree[a.id]) agr += a.fee + a.feePerPop * t.pop + (a.id === 'water' ? Math.max(0, Math.min(20000, u.waterDem - (u.water - 20000))) * 0.008 : 0);
@@ -387,7 +387,7 @@ function annualGrant() {
   const need = (t.pop * 0.42 + (t.roads + t.aves) * 1.2 + fu * 0.55 + (hasHall() ? 300 : 0)) * 12;
   const inc = 0.75 * standardTax() * 12;
   D.fiscalIdx = need > 0 ? inc / need : 0;
-  S.grant = Math.max(0, need - inc) * 0.92 * DF().grant; S.fiscalIdx = D.fiscalIdx;
+  S.grant = Math.max(0, need - inc) * 0.92 * DF().grant * (polOn('zaisei') ? 0.85 : 1); S.fiscalIdx = D.fiscalIdx;
 }
 function debtRatioWith(extra) { // 起債したら実質公債費比率がいくつになるか（標準財政規模は最低12億円とみなす）
   const stdRev = Math.max(120000, standardTax() * 12 + S.grant); let pay = 0; for (const b of S.bonds) pay += bondPayment(b); if (extra) pay += bondPayment(extra);
@@ -405,9 +405,10 @@ function repayBond() { if (!S.bonds.length) return '地方債の残高はあり�
 /* ---------- 支持率・関係 ---------- */
 function updateApproval() {
   const t = D.tot; if (t.pop < 50) { S.approval += (60 - S.approval) * 0.1; return; }
+  const polAp = polOn('datsutanso') && S.facs.some(f => f.t === 'solar' && f.conn) ? 2 : 0;
   let s = 55; const ap = []; const add = (k, v) => { s += v; if (v) ap.push([k, v]); };
   add('学校・病院・警察・消防・公園', avgCovOverPop('school') * 8 + avgCovOverPop('hospital') * 8 + avgCovOverPop('police') * 5 + avgCovOverPop('fire') * 5 + avgCovOverPop('park') * 6);
-  add('失業', -D.flow.unempRate * 120);
+  add('失業', -Math.min(35, D.flow.unempRate * 120)); // 失業の不満は35まで
   // 税への不満は過去2年ほどの平均で効く（最後だけ減税しても、すぐには支持は戻らない）
   const tp = (S.rates.res - 6) * 6 + (S.rates.prop - 1.4) * 18; S.taxMem = (S.taxMem ?? tp) + (tp - (S.taxMem ?? tp)) / 24; add('税率', -Math.max(S.taxMem, tp * 0.5));
   add('戸建てのゆとり', (t.popLow || 0) / Math.max(1, t.pop) * 8); // 戸建てのゆとりある住環境
@@ -416,6 +417,7 @@ function updateApproval() {
   let pp = 0; for (let i = 0; i < N; i++) { const q = tilePop(i); if (q) pp += q * D.pol[i]; } add('工場などの汚染', -pp / Math.max(1, t.pop) * 40);
   if (D.util.wasteShort) add('ごみ処理の不足', -(4 + 20 * (1 - D.util.wasteRatio)));
   if (D.util.waterShort) add('水不足', -(4 + 18 * (1 - D.util.waterRatio)));
+  if (polAp) add('脱炭素の取り組み', polAp);
   D.apParts = ap;
   S.approval = clamp(S.approval + (clamp(s, 0, 100) - S.approval) * 0.15, 0, 100);
   (S.apHist = S.apHist || []).push(Math.round(S.approval)); if (S.apHist.length > 12) S.apHist.shift();
@@ -455,6 +457,41 @@ function disasters() {
       for (let yy = y - 1; yy <= y + 1; yy++) for (let xx = x - 1; xx <= x + 1; xx++) { if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; const j = yy * W + xx;
         if (S.lvl[j] && (j === i || rnd() < (D.cov.fire[j] > 0 ? 0.15 : 0.5) * (S.agree.fire ? 0.7 : 1))) { S.lvl[j] = 0; c++; } }
       HOOK.toast('火災が発生', `${c} マスの建物が焼失しました。消防署の範囲外です。`); HOOK.tip('fire'); break; } }
+  }
+}
+/* ---------- 地形ならではの、まれな出来事：津波・漂着ごみ（海）、土砂崩れ（山） ---------- */
+function terrainHazards() {
+  if (S.month < 12 || !hasHall()) return; const ev = S.events, dis = DF().dis, y = S.month / 12;
+  let sea = 0; for (let i = 0; i < N; i += 7) if (T.water[i] === 2) sea += 7;
+  if (sea > 200) {
+    // 津波：とてもまれ。海から3マス以内・標高5m未満の建物が被害。堤防がそばにあれば防げる
+    if (rnd() < 0.0008 * dis) {
+      const near = new Uint8Array(N); const q = []; for (let i = 0; i < N; i++) if (T.water[i] === 2) { near[i] = 1; q.push(i); }
+      for (let d = 2; d <= 4; d++) { const nq = []; for (const i of q) { const x = i % W, yy = (i / W) | 0; for (const [dx, dy] of DIRS) { const nx = x + dx, ny = yy + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (!near[j] && !T.water[j]) { near[j] = d; nq.push(j); } } } q.length = 0; q.push(...nq); }
+      let n = 0, dmg = 0, saved = 0;
+      for (let i = 0; i < N; i++) { if (!near[i] || near[i] < 2 || T.elev[i] >= 5 || !S.lvl[i]) continue; const x = i % W, yy = (i / W) | 0; let lv = false;
+        for (let k = -2; k <= 2 && !lv; k++) for (let l = -2; l <= 2; l++) { const nx = x + k, ny = yy + l; if (nx >= 0 && ny >= 0 && nx < W && ny < H && S.levee[ny * W + nx]) { lv = true; break; } }
+        if (lv) { saved++; continue; } dmg += ZDEF[S.zone[i]].val[S.lvl[i]] * 0.3; S.lvl[i] = Math.max(0, S.lvl[i] - 2); n++; }
+      S.funds -= dmg * 0.4; S.approval = Math.max(0, S.approval - Math.min(20, 4 + n * 0.3)); chron('津波が到達');
+      HOOK.event({ title: '津波が到達', body: `沖合の地震で津波が発生し、海沿いの低い土地（標高5m未満）に押し寄せました。${n ? `${n}マスの建物が被害を受け、復旧費として約${fmtMoney(dmg * 0.4)}を支出します。` : '建物の被害はありませんでした。'}${saved ? `堤防が${saved}マスを守りました。` : ''}海沿いの低地は「浸水リスク」表示や標高を確かめ、堤防や高台への誘導を考えましょう。`, tip: 'hazard', choices: [{ t: 'わかった' }] });
+    } else if (rnd() < 0.004) HOOK.toast('津波注意報（被害なし）', '遠くの地震で、海沿いに津波注意報が出ました。今回は被害はありません。海沿いの低地は高さを確かめておきましょう。');
+    // 海洋プラスチックの漂着
+    if (y >= 2 && rnd() < 0.006 && (!ev.plastic || S.month - ev.plastic > 36)) { ev.plastic = S.month;
+      HOOK.event({ title: '海岸にプラスチックごみが大量に漂着', body: '季節風と海流で、ペットボトルや漁具などのプラスチックごみが海岸に大量に打ち上げられました。多くは外国や上流の町から流れてきたもので、どこの責任かはっきりしません。放っておくと観光客が減り、住民の不満もたまります。', tip: 'plastic',
+        choices: [{ t: '市で回収する（3,000万円）', cost: 3000, fx: () => { S.funds -= 3000; S.approval = Math.min(100, S.approval + 2); } },
+          { t: '潮見市と共同で回収・発生源の対策を国に要望（1,500万円）', cost: 1500, fx: () => { S.funds -= 1500; S.neighbors[1].rel += 6; } },
+          { t: 'しばらく様子を見る', fx: () => { S.approval = Math.max(0, S.approval - 4); S.boost.tourDown = S.month + 12; } }] }); }
+  }
+  // 土砂崩れ：大雨の季節に、急斜面（傾斜25%超）のすぐ下の建物や道路で
+  const m = S.month % 12 + 1;
+  if (m >= 6 && m <= 10 && rnd() < 0.02 * dis) {
+    const c = []; for (let i = 0; i < N; i++) { if (!S.lvl[i] && !S.road[i]) continue; const x = i % W, yy = (i / W) | 0;
+      for (const [dx, dy] of DIRS) { const nx = x + dx, ny = yy + dy; if (nx >= 0 && ny >= 0 && nx < W && ny < H && T.slopeP[ny * W + nx] > 25 && T.elev[ny * W + nx] > T.elev[i]) { c.push(i); break; } } }
+    if (c.length && rnd() < Math.min(1, c.length / 30)) { const i0 = c[(rnd() * c.length) | 0], x0 = i0 % W, y0 = (i0 / W) | 0; let nb = 0, nr = 0;
+      for (let yy = y0 - 1; yy <= y0 + 1; yy++) for (let x = x0 - 1; x <= x0 + 1; x++) { if (x < 0 || yy < 0 || x >= W || yy >= H) continue; const j = yy * W + x; if (rnd() < 0.6 || j === i0) { if (S.lvl[j]) { S.lvl[j] = 0; nb++; } if (S.road[j] && !S.neighbors.some(n => n.stub && n.stub.includes(j))) { S.road[j] = 0; nr++; } } }
+      if (nb + nr) { const cost = nr * 1500 + nb * 300; S.funds -= cost; D.dirtyNet = true; D.ver++; S.approval = Math.max(0, S.approval - Math.min(8, 2 + nb));
+        HOOK.event({ title: '大雨で土砂崩れ', body: `急な斜面が崩れ、${nb ? `建物${nb}マス` : ''}${nb && nr ? 'と' : ''}${nr ? `道路${nr}マス` : ''}が土砂に埋まりました。${nr ? '道路は消えたので、引き直してください（通行止めの先の施設は動かなくなっています）。' : ''}応急対応に約${fmtMoney(cost)}を支出します。急斜面のすぐ下は、土砂災害警戒区域として開発を控えるのが基本です。`, tip: 'landslide', choices: [{ t: 'わかった' }] });
+        chron('大雨で土砂崩れ'); } }
   }
 }
 function neighborEvents() {
@@ -504,7 +541,7 @@ function tick() {
   S.econ.index = clamp(1 + 0.08 * Math.sin(S.econ.phase) + S.econ.shock, 0.7, 1.3);
   recomputeTotals(); computeDemand(); computeFields(); grow(); recomputeTotals(); computeTraffic(); monthlyFinance(); updateApproval();
   updateNeighbors(S.month % 12 === 11);
-  disasters(); neighborEvents();
+  disasters(); terrainHazards(); policyEvents(); neighborEvents();
   S.month++;
   if (S.month % 12 === 0) { annualGrant(); const ys = S.yearStart || { pop: 0, funds: S.funds };
     for (const m of [1000, 3000, 5000, 10000, 20000, 30000, 50000, 100000]) if (ys.pop < m && D.tot.pop >= m) chron(`人口が${m.toLocaleString()}人を突破`);
@@ -532,10 +569,39 @@ function tipTriggers() {
 /* ---------- 建設 ---------- */
 function tileBlockedForZone(i) { return T.water[i] || S.road[i] || S.rail[i] || D.facAt[i] >= 0 || S.levee[i]; }
 function compensation(i) { const z = S.zone[i]; if (!z) return 0; return (S.lvl[i] ? ZDEF[z].val[S.lvl[i]] * 0.5 : 0) + (S.lvl[i] ? D.price[i] * 2500 / 10000 * 0.3 : 0); }
+/* ---------- 国の政策：期間つきの補助と規制 ---------- */
+const POLICIES = {
+  kosodate: { n: '子育て支援の交付金', kind: '補助', d: '小中学校・病院の建設費が半額になります。', m: 36, tip: 'kokuhojo' },
+  bousai: { n: '国土強靱化（防災・減災）の交付金', kind: '補助', d: '堤防の建設費が半額になります。', m: 36, tip: 'levee' },
+  datsutanso: { n: '脱炭素先行地域の選定', kind: '補助', d: 'メガソーラーの建設費が半額になり、毎月少し支持率が上がります。', m: 36, tip: 'kokuhojo' },
+  kotsu: { n: '地域公共交通の補助', kind: '補助', d: 'バスの運行費の半分を国が補助します。', m: 36, tip: 'bus' },
+  sousei: { n: '地方創生の交付金', kind: '補助', d: '人口が増えている自治体に、すぐに3億円が交付されます。', m: 1, tip: 'kokuhojo' },
+  noten: { n: '農地転用の規制強化', kind: '規制', d: '農地を、住宅・商業・工業などのほかの用途に変えられません。', m: 36, tip: 'thunen' },
+  zaisei: { n: '地方財政の引き締め', kind: '規制', d: '地方交付税が15%減ります。', m: 24, tip: 'kofuzei' },
+  kiken: { n: '災害の危険がある区域での開発抑制', kind: '規制', d: '浸水リスクが高いマスと、傾斜10%を超えるマスに新しく住宅を指定できません。', m: 36, tip: 'levee' },
+};
+const polOn = k => !!(S.policy && S.policy[k] > S.month);
+function costMul(kind) { // 補助による建設費の倍率
+  if (kind === 'school' || kind === 'hospital') return polOn('kosodate') ? 0.5 : 1;
+  if (kind === 'levee') return polOn('bousai') ? 0.5 : 1;
+  if (kind === 'solar') return polOn('datsutanso') ? 0.5 : 1;
+  return 1;
+}
+function policyEvents() {
+  if (S.month < 24 || rnd() > 0.022) return;
+  const grow = S.hist.length > 13 && D.tot.pop > S.hist[S.hist.length - 13].pop;
+  const cand = Object.keys(POLICIES).filter(k => !polOn(k) && (k !== 'sousei' || grow) && (k !== 'noten' || S.zone.some(z => z === 6)) && (k !== 'datsutanso' || D.tot.pop > 1000));
+  if (!cand.length) return; const k = cand[(rnd() * cand.length) | 0], p = POLICIES[k];
+  S.policy = S.policy || {}; S.policy[k] = S.month + p.m;
+  if (k === 'sousei') S.funds += 30000;
+  const until = p.m > 1 ? `（${yearOf(S.month + p.m - 1)}年${(S.month + p.m - 1) % 12 + 1}月まで）` : '';
+  HOOK.event({ title: `国の政策：${p.n}`, body: `【${p.kind}】${p.d}${until}　国の方針は自治体の都合と関係なく変わります。${p.kind === '補助' ? '期限内に使うと得です。' : '計画を見直しましょう。'}`, tip: p.tip, choices: [{ t: 'わかった' }] });
+  chron(`国の${p.kind}「${p.n}」`);
+}
 function pathTileCost(tool, i) {
   if (D.facAt[i] >= 0) return null;
   const wtr = T.water[i];
-  if (tool === 'levee') { if (wtr || S.road[i] || S.rail[i] || S.levee[i]) return S.levee[i] ? 0 : null; return 2000 * (1 + T.slopeP[i] / 40) + compensation(i); }
+  if (tool === 'levee') { if (wtr || S.road[i] || S.rail[i] || S.levee[i]) return S.levee[i] ? 0 : null; return (2000 * (1 + T.slopeP[i] / 40) + compensation(i)) * costMul('levee'); }
   if (tool === 'rail' && S.rail[i]) return 0;
   if (tool === 'road' && S.road[i]) return 0;
   if (tool === 'avenue' && S.road[i] === 2) return 0;
@@ -607,13 +673,18 @@ function rectCells(x0, y0, x1, y1) { const a = [], xa = Math.max(0, Math.min(x0,
 function planZone(z, x0, y0, x1, y1) {
   const cells = []; let cost = 0, n = 0;
   for (const [x, y] of rectCells(x0, y0, x1, y1)) { const i = y * W + x;
-    const ok = !tileBlockedForZone(i) && T.slopeP[i] <= 15 && S.zone[i] !== z;
+    const ok = !tileBlockedForZone(i) && T.slopeP[i] <= 15 && S.zone[i] !== z && !(polOn('noten') && S.zone[i] === 6) && !(polOn('kiken') && (z === 1 || z === 2) && (floodEff(i) > 0.6 || T.slopeP[i] > 10));
     if (ok) { cost += ZDEF[z].cost * (T.forest[i] && !S.cleared[i] ? 2 : 1) + compensation(i) * 0.6; n++; }
     cells.push([x, y, ok]); }
   return { cells, cost: Math.round(cost), ok: n > 0, n };
 }
 function applyZone(z, plan) {
-  if (!plan.n) return '指定できるマスがありません（傾斜15%超・水面・施設など）。';
+  if (!plan.n) { const c = plan.cells.map(([x, y]) => y * W + x), same = c.filter(i => S.zone[i] === z).length;
+    if (same && same >= c.length * 0.5) return `この範囲はもう${ZDEF[z].name}になっています。`;
+    const road = c.filter(i => tileBlockedForZone(i)).length, steep = c.filter(i => !tileBlockedForZone(i) && T.slopeP[i] > 15).length;
+    if (polOn('noten') && c.some(i => S.zone[i] === 6)) return '国の「農地転用の規制強化」の期間中は、農地をほかの用途に変えられません。';
+    if (polOn('kiken') && (z === 1 || z === 2)) return '国の「災害の危険がある区域での開発抑制」で、浸水リスクが高いマスや傾斜10%超のマスに住宅を指定できません。';
+    return steep > road ? '傾斜が15%を超えていて指定できません。もっと平らな場所を選んでください。' : '道路・水面・施設の上なので指定できません。'; }
   if (plan.cost > S.funds) return '資金が足りません。';
   S.funds -= plan.cost; let fl = 0, sl = 0;
   for (const [x, y, ok] of plan.cells) if (ok) { const i = y * W + x; S.zone[i] = z; S.lvl[i] = 0; if (floodEff(i) > 0.4) fl++; }
@@ -628,19 +699,35 @@ function planBulldoze(x0, y0, x1, y1) {
     const has = !st && (S.road[i] || S.rail[i] || S.zone[i] || S.levee[i] || D.facAt[i] >= 0);
     if (has) { n++; cost += 100 + (S.lvl[i] ? ZDEF[S.zone[i]].val[S.lvl[i]] * 0.1 : 0); if (D.facAt[i] >= 0) fs.add(D.facAt[i]); }
     cells.push([x, y, has]); }
-  return { cells, cost: Math.round(cost), ok: n > 0, n, fs };
+  return { cells, cost: Math.round(cost), ok: n > 0, n, fs, del: true };
+}
+// 撤去ツールのタップ：道路なら交差点から交差点までの1区間、施設ならその施設、区画ならそのマス
+function planTapRemove(x, y) {
+  const i0 = y * W + x, stub = i => S.neighbors.some(nb => nb.stub && nb.stub.includes(i));
+  if (D.facAt[i0] >= 0) { const f = S.facs[D.facAt[i0]], d = FDEF[f.t], cells = []; for (let yy = f.y; yy < f.y + d.h; yy++) for (let xx = f.x; xx < f.x + d.w; xx++) cells.push([xx, yy, true]);
+    return { cells, cost: 100 * cells.length, ok: true, n: cells.length, fs: new Set([D.facAt[i0]]), what: d.name, del: true }; }
+  const key = S.road[i0] ? 'road' : S.rail[i0] ? 'rail' : S.levee[i0] ? 'levee' : null;
+  if (!key) return S.zone[i0] ? Object.assign(planBulldoze(x, y, x, y), { what: '区画' }) : null;
+  if (stub(i0)) return null;
+  const A = S[key], deg = i => { let n = 0; const xx = i % W, yy = (i / W) | 0; for (const [dx, dy] of DIRS) { const nx = xx + dx, ny = yy + dy; if (nx >= 0 && ny >= 0 && nx < W && ny < H && A[ny * W + nx]) n++; } return n; };
+  const seen = new Set([i0]), q = [i0];
+  if (deg(i0) <= 2) while (q.length) { const i = q.pop(), xx = i % W, yy = (i / W) | 0;
+    for (const [dx, dy] of DIRS) { const nx = xx + dx, ny = yy + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx;
+      if (!A[j] || seen.has(j) || deg(j) > 2 || stub(j) || D.facAt[j] >= 0) continue; seen.add(j); q.push(j); } }
+  const cells = [...seen].map(i => [i % W, (i / W) | 0, true]);
+  return { cells, cost: 100 * cells.length, ok: true, n: cells.length, fs: new Set(), what: { road: '道路', rail: '線路', levee: '堤防' }[key] + 'の1区間', only: key, del: true };
 }
 function applyBulldoze(plan) {
   if (!plan.n) return null; if (plan.cost > S.funds) return '資金が足りません。';
   S.funds -= plan.cost;
-  for (const [x, y, ok] of plan.cells) if (ok) { const i = y * W + x; S.road[i] = 0; S.rail[i] = 0; S.zone[i] = 0; S.lvl[i] = 0; S.levee[i] = 0; }
+  for (const [x, y, ok] of plan.cells) if (ok) { const i = y * W + x; if (plan.only) { S[plan.only][i] = 0; continue; } S.road[i] = 0; S.rail[i] = 0; S.zone[i] = 0; S.lvl[i] = 0; S.levee[i] = 0; }
   if (plan.fs.size) { S.facs = S.facs.filter((f, k) => !plan.fs.has(k)); rebuildFacAt(); }
   D.dirtyNet = true; D.dirtyCov = true; D.ver++; return null;
 }
 function checkFac(type, x, y) {
   const d = FDEF[type]; if (x < 0 || y < 0 || x + d.w > W || y + d.h > H) return { ok: false, why: 'マップの外です' };
   if (d.unique && S.facs.some(f => f.t === type)) return { ok: false, why: `${d.name}は1つだけ建てられます` };
-  let cost = d.cost, slope = 0;
+  let cost = d.cost * costMul(type), slope = 0;
   for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) { const i = yy * W + xx;
     if (T.water[i]) return { ok: false, why: '水面には建てられません' };
     if (D.facAt[i] >= 0 || S.levee[i]) return { ok: false, why: '他の施設や堤防と重なっています' };

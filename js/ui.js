@@ -66,6 +66,7 @@ const TOOL_OV = { cityhall: 'site', well: 'gw', levee: 'flood', waterworks: 'gw'
 function setOverlay(k, user) { R.ov = k; if (user) U.userOv = k; $('#ovSel').value = k; const o = OVS[k];
   $('#legend').innerHTML = o.ramp ? `<span>${o.lo()}</span><i style="background:linear-gradient(90deg,${o.ramp.map(c => c.length > 7 ? 'transparent' : c).join(',')})"></i><span>${o.hi()}</span>` : ''; R.dirty = true; }
 function setTool(id) {
+  if (U.pending) clearPending(true);
   U.tool = id; setOverlay(TOOL_OV[id] || U.userOv || 'none');
   $('#routeBtn').hidden = !['road', 'avenue', 'rail'].includes(id); document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === id)); R.preview = null; R.dirty = true; if ($('#tut')) { $('#tut').dataset.k = ''; }
   const t = TOOLS.find(x => x.id === id), cost = t.fac ? `建設費 ${fmtMoney(FDEF[t.fac].cost)}・維持費 月${fmtN(FDEF[t.fac].up)}万円` : '';
@@ -88,6 +89,7 @@ function bindInput() {
     const [tx, ty] = screenToTile(e.offsetX, e.offsetY);
     const pan = e.button === 1 || e.button === 2 || U.space;
     U.drag = { sx: e.offsetX, sy: e.offsetY, lx: e.offsetX, ly: e.offsetY, tx, ty, pan, moved: false, cam: { ...R.cam } };
+    const tk = TOOLS.find(x => x.id === U.tool).kind; if (U.pending && !pan && (tk === 'path' || tk === 'rect' || tk === 'bus')) clearPending();
   });
   cv.addEventListener('pointermove', e => {
     if (U.ptrs.has(e.pointerId)) U.ptrs.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
@@ -101,7 +103,7 @@ function bindInput() {
       if (dr.pan || ((t.kind === 'inspect' || t.kind === 'place' || t.kind === 'pin') && dr.moved)) { dr.pan = true; R.cam.x -= (e.offsetX - dr.lx) / R.cam.z; R.cam.y -= (e.offsetY - dr.ly) / R.cam.z; clampCam(); dr.lx = e.offsetX; dr.ly = e.offsetY; R.dirty = true; return; }
       dr.lx = e.offsetX; dr.ly = e.offsetY;
       if (inMap || true) updatePreview(dr.tx, dr.ty, clamp(tx, 0, W - 1), clamp(ty, 0, H - 1));
-    } else if (t.kind === 'place' && inMap) updatePreview(tx, ty, tx, ty);
+    } else if (t.kind === 'place' && inMap && !U.pending) updatePreview(tx, ty, tx, ty);
   });
   const up = e => {
     U.ptrs.delete(e.pointerId); if (U.skipUp) { U.skipUp = false; return; } if (U.pinch) { if (U.ptrs.size < 2) U.pinch = null; U.drag = null; return; }
@@ -112,19 +114,24 @@ function bindInput() {
     if (t.kind === 'inspect') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) { U.inspect = ty * W + tx; R.sel = U.inspect; if (tutOn() && isPhone() && TUT[S.tut].tool && TUT[S.tut].tool !== 'inspect') { hoverInfo(U.inspect); const my = U.stId = (U.stId || 0) + 1; setTimeout(() => { if (U.stId === my) setStatus(''); }, 2500); R.dirty = true; return; } openSide(); U.tab = 'ov'; renderTabs(); renderPanel(true); R.dirty = true; } return; }
     if (dr.pan) return;
     if (t.kind === 'pin') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) pinDialog(ty * W + tx); return; }
-    commit(t, dr.tx, dr.ty, ex, ey);
+    if (t.kind === 'rect' && !t.zone && !dr.moved && tx >= 0 && ty >= 0 && tx < W && ty < H) { const pl = planTapRemove(tx, ty); if (pl) { if (U.quick) commit(t, tx, ty, tx, ty, pl); else setPending(t, tx, ty, tx, ty, pl); return; } }
+    if (U.quick) { commit(t, dr.tx, dr.ty, ex, ey); return; }
+    setPending(t, dr.tx, dr.ty, ex, ey);
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', e => { U.ptrs.delete(e.pointerId); U.drag = null; U.pinch = null; R.preview = null; R.dirty = true; });
-  cv.addEventListener('pointerleave', () => { if (!U.drag) { R.hover = -1; if (TOOLS.find(x => x.id === U.tool).kind === 'place') R.preview = null; R.dirty = true; } });
+  cv.addEventListener('pointerleave', () => { if (!U.drag) { R.hover = -1; if (TOOLS.find(x => x.id === U.tool).kind === 'place' && !U.pending) R.preview = null; R.dirty = true; } });
   cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
   addEventListener('keydown', e => {
     if (e.target.matches('input,select,textarea')) return;
     if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); return; }
-    if (e.key === 'Escape') { if (U.modalOpen) closeModal(); else setTool('inspect'); }
+    if (e.key === 'Enter' && U.pending && !U.modalOpen) { e.preventDefault(); confirmPending(); return; }
+    if (e.key === 'Escape') { if (U.modalOpen) closeModal(); else if (U.pending) clearPending(); else setTool('inspect'); }
     if (e.key === ' ') { e.preventDefault(); U.space = true; if (!e.repeat) setSpeed(U.speed ? 0 : (U.prevSpeed || 1)); }
     if (e.key === '+' || e.key === ';') zoomAt(R.vw / 2, R.vh / 2, 1.25); if (e.key === '-') zoomAt(R.vw / 2, R.vh / 2, 0.8);
   });
   addEventListener('keyup', e => { if (e.key === ' ') U.space = false; });
+  try { U.quick = !!localStorage.getItem('zk-quick'); } catch (e) { }
+  $('#cfmOk').onclick = confirmPending; $('#cfmNo').onclick = () => clearPending();
   $('#zIn').onclick = () => zoomAt(R.vw / 2, R.vh / 2, 1.3); $('#zOut').onclick = () => zoomAt(R.vw / 2, R.vh / 2, 1 / 1.3);
 }
 function updatePreview(x0, y0, x1, y1) {
@@ -157,9 +164,19 @@ function undo() {
   setStatus(`取り消しました（${fmtMoney(spent)} 返金）`); updUndo();
 }
 function updUndo() { $('#undoBtn').disabled = !U.undo.length; }
-function commit(t, x0, y0, x1, y1) {
+/* ---------- 決定・やめる：ドラッグやタップのあと、すぐには作らず確認する ---------- */
+function setPending(t, x0, y0, x1, y1, plan) {
+  U.pending = { t, x0, y0, x1, y1, plan }; U.pvKey = '';
+  if (plan) { R.preview = plan; R.dirty = true; setStatus(`撤去 ${plan.n}マス：${fmtMoney(plan.cost)}${plan.what ? '（' + esc(plan.what) + '）' : ''}`); } else updatePreview(x0, y0, x1, y1);
+  const pv = R.preview, txt = $('#status').innerHTML, ok = pv && (pv.ok !== false) && (pv.n === undefined || pv.n > 0) && !(pv.cost > S.funds);
+  $('#cfmTxt').innerHTML = txt || esc(t.name); $('#cfmOk').disabled = !ok; $('#cfm').hidden = false; setStatus('');
+}
+function clearPending(quiet) { U.pending = null; $('#cfm').hidden = true; R.preview = null; U.pvKey = ''; R.dirty = true; if (!quiet) setStatus('やめました。'); }
+function confirmPending() { const p = U.pending; if (!p) return; U.pending = null; $('#cfm').hidden = true; commit(p.t, p.x0, p.y0, p.x1, p.y1, p.plan); }
+function commit(t, x0, y0, x1, y1, plan) {
   let err = null; const before = snap();
-  if (t.kind === 'path') err = applyPath(t.id, planPath(t.id, x0, y0, x1, y1, U.shift ? true : U.straight));
+  if (plan) err = applyBulldoze(plan);
+  else if (t.kind === 'path') err = applyPath(t.id, planPath(t.id, x0, y0, x1, y1, U.shift ? true : U.straight));
   else if (t.kind === 'rect' && t.zone) err = applyZone(t.zone, planZone(t.zone, x0, y0, x1, y1));
   else if (t.kind === 'bus') err = applyBus(planBus(x0, y0, x1, y1));
   else if (t.kind === 'rect') err = applyBulldoze(planBulldoze(x0, y0, x1, y1));
@@ -183,10 +200,10 @@ const riskWord = v => v > 0.6 ? '高い' : v > 0.3 ? 'あり' : v > 0.05 ? '低�
 /* ---------- チュートリアル ---------- */
 const TUT = [
   { t: 'ようこそ「ゼロからの街」へ', b: '何もない土地に道路を引き、家を建てると、地図に町名やお店が増えていきます。ドラッグで地図を動かし、ホイールやピンチで拡大・縮小できます。', next: true },
-  { t: '① 役場を建てる', b: '「役場」を選ぶと、建てやすい場所が緑で表示されます。濃い緑のところをタップしましょう。', tool: 'cityhall', done: () => hasHall() },
-  { t: '② 役場に道路をつなぐ', b: '「道路」を選び、役場のすぐ横からドラッグして道路を引きます。', tool: 'road', done: () => D.mainComp >= 0 },
+  { t: '① 役場を建てる', b: '「役場」を選ぶと、建てやすい場所が緑で表示されます。濃い緑のところをタップし、下に出る「✅ 決定」を押します。', tool: 'cityhall', done: () => hasHall() },
+  { t: '② 役場に道路をつなぐ', b: '「道路」を選び、役場のすぐ横からドラッグして道路を引き、「✅ 決定」を押します。やり直すときは「❌ やめる」。', tool: 'road', done: () => D.mainComp >= 0 },
   { t: '③ 隣町までつなぐ', b: '地図の端にある隣町のラベル（東郷市など）まで道路をドラッグ。安いルートを自動で通ります。隣町は通勤や買い物の行き先になります。', tool: 'road', done: () => S.neighbors.some(n => n.conn) },
-  { t: '④ 住宅地をつくる', b: '「住宅(低)」を選び、道路沿いをドラッグで囲みます。道路から3マス以内でないと家は建ちません。', tool: 'z1', done: () => S.zone.some(z => z === 1) },
+  { t: '④ 住宅地をつくる', b: '「住宅(低)」を選び、道路沿いをドラッグで囲んで「✅ 決定」。道路から3マス以内でないと家は建ちません。', tool: 'z1', done: () => S.zone.some(z => z === 1) },
   { t: '⑤ 時間を進める', b: '上の ▶ を押すと月日が進み、家が建ち始めます。人口が50人になるまで待ちましょう。', target: '.speed', done: () => D.tot.pop >= 50 },
   { t: '⑥ 地図に名前が生まれる', b: '人が住むと町ができ、町名と丁目が地図に描かれます。名前は地形と時代で変わります（川沿いは「〜瀬」、高台は「〜台」、後から開発した郊外は「〜が丘」など）。拡大して見てみましょう。', next: true },
   { t: '⑦ 名前を変えてみる', b: '「調べる」で家のあるマスをタップし、右側の「名前を変える」から好きな町名にできます。', tool: 'inspect', done: () => Object.keys(S.names).length > 0, skip: true },
@@ -279,7 +296,8 @@ function warnings() {
   else if (u.waterTight) w.push(['水がぎりぎりです', `需要 ${fmtN(u.waterDem)}人分 ／ 供給 ${fmtN(u.water)}人分。今は成長が遅くなるだけですが、5%以上足りなくなると街が育たなくなります。${deadTxt}`]);
   if (u.wasteShort) w.push(['ごみが処理しきれません', '清掃工場を建てるか、潮見市と広域ごみ処理の協定を。地価と支持率が下がります。']);
   const un = S.facs.filter(f => !f.conn || (f.t === 'station' && !f.active)); if (un.length) w.push([`機能していない施設が ${un.length} か所`, '地図で点線の枠の施設です。主要な道路網から2マス以内に道路が必要です（駅は線路で他の駅か隣町に通じていること）。']);
-  if (D.flow.unempRate > 0.08 && t.pop > 200) w.push([`失業率 ${pct(D.flow.unempRate)}`, '働く場所が足りません。工業・商業を増やすか、隣町への通勤路を整えましょう。']);
+  if (D.flow.unempRate > 0.08 && t.pop > 200) { const f = D.flow, room = Math.max(0, f.outCap - f.outCommute);
+    w.push([`失業率 ${pct(f.unempRate)}`, `働く人 ${fmtN(f.workers)}人のうち、市内で ${fmtN(f.localFilled)}人・隣町へ通勤 ${fmtN(f.outCommute)}人・仕事なし ${fmtN(f.unemployed)}人。${room < 1 ? '隣町の受け入れはいっぱいです。' : ''}市内に工業・商業・業務地をつくるか、鉄道や幹線道路で隣町とつなぐと通勤できる人が増えます（鉄道は1.6倍）。住宅だけ増やすと失業が増えます。`]); }
   if (S.approval < 35 && D.apParts) { const neg = D.apParts.filter(x => x[1] < -0.5).sort((a, b) => a[1] - b[1]).slice(0, 3); if (neg.length) w.push(['支持率が下がっています', `主な原因：${neg.map(([k, v]) => `${k}（${Math.round(v)}）`).join('、')}。支持率20%未満が1年続くとリコールです。`]); }
   if (S.funds < 0) w.push(['資金不足', '一時借入金に月0.2%の利子がかかっています。起債・増税・支出の見直しを。']);
   { const c = {}; for (let i = 0; i < N; i++) { const z = S.zone[i]; if (!z || S.lvl[i] || D.dem[zKey(z)] < 0.3) continue; const r = whyNot(i); if (r && r !== '需要がない' && r !== '役場がない') { const k = ZDEF[z].short + '：' + r; c[k] = (c[k] || 0) + 1; } }
@@ -332,6 +350,8 @@ function panelOverview() {
   const t = D.tot, f = D.flow, w = warnings();
   let h = U.inspect >= 0 ? inspectHtml(U.inspect) : '';
   if (w.length) h += `<ul class="warns">${w.map(([a, b]) => `<li><b>${esc(a)}</b><br>${esc(b)}</li>`).join('')}</ul>`;
+  const pols = Object.entries(S.policy || {}).filter(([k, until]) => until > S.month && POLICIES[k].m > 1);
+  if (pols.length) h += `<h3>国の政策（期間中）</h3><ul class="pols">${pols.map(([k, until]) => { const p = POLICIES[k]; return `<li><span class="ptag ${p.kind === '補助' ? 'ok' : 'ng'}">${p.kind}</span><b>${esc(p.n)}</b><br><small>${esc(p.d)}（${yearOf(until - 1)}年${(until - 1) % 12 + 1}月まで）</small></li>`; }).join('')}</ul>`;
   if (D.lines && D.lines.length) h += `<h3>鉄道</h3><ul class="buslist">${D.lines.map(L => `<li><span class="bno" style="background:${L.color}">${L.code}</span><span><b>${esc(L.name)}</b><small>駅 ${L.stations.length}・${esc(L.stations.map(f => facName(f).replace(/駅$/, '')).join('・'))}</small></span><button data-line="${L.id}">路線図</button></li>`).join('')}</ul>`;
   if (S.bus.length) h += `<h3>バス路線</h3><ul class="buslist">${S.bus.map(r => `<li><span class="bno" style="background:${BUSC[(r.no - 1) % BUSC.length]}">${r.no}</span><span><b>${esc(r.label || '')}</b><small>停留所 ${r.stops.length}・1日 約${fmtN(r.riders || 0)}人・収支 ${fmtN(Math.round((r.fare || 0) - (r.cost || 0)))}万円/月</small></span><button data-route="${r.no}">路線図</button></li>`).join('')}</ul>`;
   h += `<h3>需要</h3>${DEMAND_KEYS.map(([k, n]) => meter(n, D.dem[k])).join('')}`;
@@ -511,7 +531,9 @@ function menu() {
   const prev = U.speed; setSpeed(0);
   modal(`<h2>メニュー</h2><div class="choices">
     <button id="mSave" class="primary">保存する</button><button id="mLoad">保存した街を読み込む</button><button id="mNew">新しい街をつくる</button><button id="mImg">地図を画像にする</button><button id="mTut">チュートリアル</button><button id="mHelp">遊び方</button><button id="mTitle">タイトルにもどる（保存します）</button>
-    <button data-close>閉じる</button></div>`, el => {
+    <button data-close>閉じる</button></div>
+    <label class="chk"><input type="checkbox" id="mQuick" ${U.quick ? 'checked' : ''}> 確認なしですぐ建てる（「✅ 決定」を出さない）</label>`, el => {
+    el.querySelector('#mQuick').onchange = e => { U.quick = e.target.checked; try { localStorage.setItem('zk-quick', U.quick ? '1' : ''); } catch (er) { } };
     el.querySelector('#mSave').onclick = () => { save(); closeModal(); setSpeed(prev); };
     el.querySelector('#mLoad').onclick = () => { closeModal(); if (!loadSaved()) toast('保存データがありません', ''); };
     el.querySelector('#mNew').onclick = () => { closeModal(); newGameDialog(); };
