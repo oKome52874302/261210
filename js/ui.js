@@ -34,7 +34,7 @@ function closeModal() { $('#modal').hidden = true; U.modalOpen = false; R.dirty 
 function runEvents() {
   if (U.modalOpen || !U.evq.length) return;
   const e = U.evq.shift();
-  modal(`<p class="cat">${S.month ? yearOf(S.month - 1) + '年' + ((S.month - 1) % 12 + 1) + '月' : ''}</p><h2>${esc(e.title)}</h2><p>${esc(e.body)}</p>${e.tip ? `<p><button class="ghost" id="evTip">Tips：${esc(TIPS[e.tip].t)}</button></p>` : ''}<div class="choices">${e.choices.map((c, k) => `<button data-k="${k}" class="${k ? '' : 'primary'}">${esc(c.t)}</button>`).join('')}</div>`, el => {
+  modal(`<p class="cat">${S.month ? yearOf(S.month - 1) + '年' + ((S.month - 1) % 12 + 1) + '月' : ''}</p><h2>${esc(e.title)}</h2><p>${esc(e.body)}</p>${e.tip ? `<p><button class="ghost" id="evTip">Tips：${esc(TIPS[e.tip].t)}</button></p>` : ''}${e.choices.some(c => c.cost) ? `<p class="mute">いまの資金：${fmtMoney(S.funds)}</p>` : ''}<div class="choices">${e.choices.map((c, k) => { const no = c.cost && S.funds < c.cost; return `<button data-k="${k}" class="${k || no ? '' : 'primary'}"${no ? ' disabled' : ''}>${esc(c.t)}${no ? '（資金不足）' : ''}</button>`; }).join('')}</div>`, el => {
     el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const c = e.choices[+b.dataset.k]; closeModal(); c.fx && c.fx(); D.dirtyNet = true; R.dirty = true; renderTop(); renderPanel(true); });
     const tb = el.querySelector('#evTip'); if (tb) tb.onclick = () => { HOOK.tip(e.tip); const t = TIPS[e.tip]; alertTip(t); };
   });
@@ -168,7 +168,10 @@ function commit(t, x0, y0, x1, y1) {
   if (err) { setStatus(`<span class="warn">${esc(err)}</span>`); return; }
   before.fundsAfter = S.funds; U.undo.push(before); if (U.undo.length > 20) U.undo.shift(); updUndo(); U.pvKey = '';
   if (D.dirtyNet) rebuildNetwork(); if (D.dirtyCov) rebuildCoverage(); recomputeTotals(); computeFields();
-  setStatus(''); renderTop(); renderPanel(true); renderGuide();
+  const nf = t.kind === 'place' && S.facs[S.facs.length - 1];
+  if (nf && nf.t === t.fac && !nf.conn && nf.t !== 'cityhall') { setStatus(`<span class="warn">${esc(FDEF[nf.t].name)}を建てましたが、道路につながっていないのでまだ動きません。役場からの道路を2マス以内まで引いてください（地図に赤い「!」が出ています）。</span>`); toast('道路につながっていない施設', `${FDEF[nf.t].name}は、役場からの道路網が2マス以内に来るまで働きません。`); }
+  else setStatus('');
+  renderTop(); renderPanel(true); renderGuide();
 }
 function hoverInfo(i) {
   const x = i % W, y = (i / W) | 0; const parts = [`<b>${x}, ${y}</b>　標高 ${elevM(T, i)}m・傾斜 ${T.slopeP[i].toFixed(0)}%`];
@@ -223,7 +226,8 @@ function nextStep() {
   if (D.mainComp < 0) return ['役場に道路をつなごう', '役場の2マス以内から道路を引き始めます。', 'road'];
   if (!S.neighbors.some(n => n.conn)) return ['隣町まで道路をつなごう', '役場の近くの道路から、地図の端のラベル（東郷市など）までドラッグ。安いルートを自動で通ります。', 'road'];
   if (!S.zone.some(z => z === 1 || z === 2)) return ['住宅地を指定しよう', '道路から3マス以内をドラッグで囲むと、人が住み始めます。', 'z1'];
-  if (u.waterShort || (t.pop > 500 && !S.facs.some(f => f.t === 'well' || f.t === 'waterworks') && !S.agree.water)) return ['水を確保しよう', '井戸は地下水の多い（濃い青の）場所に。道路から2マス以内に置きます。', 'well'];
+  if (S.funds < 0) return ['お金が足りません', `毎月の収支は${D.fin && D.fin.net < 0 ? '赤字' : '黒字'}です。「財政」タブで税率を少し上げるか、地方債を発行しましょう。使っていない道路や施設を撤去すると維持費も減ります。`, 'tab:fin'];
+  if (u.waterShort || u.waterTight || (t.pop > 500 && !S.facs.some(f => f.t === 'well' || f.t === 'waterworks') && !S.agree.water)) return ['水を確保しよう', '井戸は地下水の多い（濃い青の）場所に。道路から2マス以内に置きます。', 'well'];
   if (t.pop > 300 && !S.zone.some(z => z === 3)) return ['商業地をつくろう', '住宅の近くに商業地を。地元で買い物できると地元購買率が上がります。', 'z3'];
   if (t.pop > 400 && !S.zone.some(z => z === 5 || z === 6)) return ['働く場所をつくろう', '工業地は隣町への道路の近くが有利。農地は川沿いの肥沃な土地に。', 'z5'];
   if (t.pop > 1000 && !S.facs.some(f => f.t === 'school')) return ['学校を建てよう', '支持率と地価が上がり、業務地の需要も生まれます。', 'school'];
@@ -270,10 +274,13 @@ function warnings() {
   if (!hasHall()) w.push(['役場がありません', '左の「公共施設 → 役場」を、平らで浸水しにくい場所に建てましょう。']);
   else if (D.mainComp < 0) w.push(['役場が道路に接していません', '役場の2マス以内に道路を通しましょう。']);
   if (hasHall() && !S.neighbors.some(n => n.conn)) w.push(['外とつながっていません', '地図の端にある隣町の道路（ラベル付き）まで道路を伸ばしましょう。通勤先・市場ができます。']);
-  if (u.waterShort) w.push(['水が足りません', `需要 ${fmtN(u.waterDem)}人分 ／ 供給 ${fmtN(u.water)}人分。井戸・浄水場・広域水道を。水不足の間は住宅・商業・工業が育たず、少しずつ減ります。`]);
+  const deadW = S.facs.filter(f => (f.t === 'well' || f.t === 'waterworks') && !f.conn).length, deadTxt = deadW ? `　※道路につながっていない水源が${deadW}か所あります（地図の赤い「!」）。道路を引けばすぐ使えます。` : '';
+  if (u.waterShort) w.push(['水が足りません', `需要 ${fmtN(u.waterDem)}人分 ／ 供給 ${fmtN(u.water)}人分。井戸・浄水場・広域水道を。水不足の間は住宅・商業・工業が育たず、少しずつ減ります。${deadTxt}`]);
+  else if (u.waterTight) w.push(['水がぎりぎりです', `需要 ${fmtN(u.waterDem)}人分 ／ 供給 ${fmtN(u.water)}人分。今は成長が遅くなるだけですが、5%以上足りなくなると街が育たなくなります。${deadTxt}`]);
   if (u.wasteShort) w.push(['ごみが処理しきれません', '清掃工場を建てるか、潮見市と広域ごみ処理の協定を。地価と支持率が下がります。']);
   const un = S.facs.filter(f => !f.conn || (f.t === 'station' && !f.active)); if (un.length) w.push([`機能していない施設が ${un.length} か所`, '地図で点線の枠の施設です。主要な道路網から2マス以内に道路が必要です（駅は線路で他の駅か隣町に通じていること）。']);
   if (D.flow.unempRate > 0.08 && t.pop > 200) w.push([`失業率 ${pct(D.flow.unempRate)}`, '働く場所が足りません。工業・商業を増やすか、隣町への通勤路を整えましょう。']);
+  if (S.approval < 35 && D.apParts) { const neg = D.apParts.filter(x => x[1] < -0.5).sort((a, b) => a[1] - b[1]).slice(0, 3); if (neg.length) w.push(['支持率が下がっています', `主な原因：${neg.map(([k, v]) => `${k}（${Math.round(v)}）`).join('、')}。支持率20%未満が1年続くとリコールです。`]); }
   if (S.funds < 0) w.push(['資金不足', '一時借入金に月0.2%の利子がかかっています。起債・増税・支出の見直しを。']);
   { const c = {}; for (let i = 0; i < N; i++) { const z = S.zone[i]; if (!z || S.lvl[i] || D.dem[zKey(z)] < 0.3) continue; const r = whyNot(i); if (r && r !== '需要がない' && r !== '役場がない') { const k = ZDEF[z].short + '：' + r; c[k] = (c[k] || 0) + 1; } }
     const top = Object.entries(c).filter(e => e[1] >= 4).sort((a, b) => b[1] - a[1]).slice(0, 2);

@@ -184,7 +184,7 @@ function recomputeTotals() {
   if (S.agree.water) u.water += 20000;
   if (S.agree.gomi) u.waste += 1e9;
   if (S.events.garbageDeal) u.wasteDem += 3000;
-  u.waterShort = u.waterDem > u.water; u.waterRatio = u.waterDem > 0 ? Math.min(1, u.water / u.waterDem) : 1;
+  u.waterShort = u.waterDem > u.water * 1.05; u.waterTight = u.waterDem > u.water; /* 5%までの不足は成長が鈍るだけ */ u.waterRatio = u.waterDem > 0 ? Math.min(1, u.water / u.waterDem) : 1;
   u.untreated = Math.max(0, t.pop - u.sewer);
   u.wasteShort = t.pop > 2000 && u.wasteDem > u.waste; u.wasteSoon = !u.wasteShort && t.pop > 1200 && u.wasteDem * 1.6 > u.waste; u.wasteRatio = u.wasteDem > 0 ? Math.min(1, u.waste / u.wasteDem) : 1;
   D.util = u;
@@ -335,7 +335,7 @@ function grow() {
     const l = S.lvl[i], k = zKey(z), dem = D.dem[k];
     let tgt = (ch && D.accDist[i] <= (z === 6 ? 5 : 3)) ? targetLevel(z, i) : 0;
     if (u.waterShort && z <= 5) tgt = Math.min(tgt, l);
-    if (l < tgt && dem > 0.02) { if (rnd() < (0.05 + 0.3 * dem) * (S.month < 36 ? 0.5 : 1)) { if (!S.lvl[i]) { S.born[i] = S.month || 1; ensureTown(i); } S.lvl[i]++; S.cleared[i] = 1; built++; } }
+    if (l < tgt && dem > 0.02) { if (rnd() < (0.05 + 0.3 * dem) * (S.month < 36 ? 0.5 : 1) * (u.waterTight && z <= 5 ? 0.5 : 1)) { if (!S.lvl[i]) { S.born[i] = S.month || 1; ensureTown(i); } S.lvl[i]++; S.cleared[i] = 1; built++; } }
     else if (l > tgt) { if (rnd() < 0.06) S.lvl[i]--; }
     else if (l > 0 && dem < -0.35) { if (rnd() < 0.04 * -dem) S.lvl[i]--; }
     if (l > 0 && u.waterShort && z <= 5 && rnd() < 0.02 * (1 - u.waterRatio)) S.lvl[i]--;
@@ -405,17 +405,18 @@ function repayBond() { if (!S.bonds.length) return '地方債の残高はあり�
 /* ---------- 支持率・関係 ---------- */
 function updateApproval() {
   const t = D.tot; if (t.pop < 50) { S.approval += (60 - S.approval) * 0.1; return; }
-  let s = 55;
-  s += avgCovOverPop('school') * 8 + avgCovOverPop('hospital') * 8 + avgCovOverPop('police') * 5 + avgCovOverPop('fire') * 5 + avgCovOverPop('park') * 6;
-  s -= D.flow.unempRate * 120;
+  let s = 55; const ap = []; const add = (k, v) => { s += v; if (v) ap.push([k, v]); };
+  add('学校・病院・警察・消防・公園', avgCovOverPop('school') * 8 + avgCovOverPop('hospital') * 8 + avgCovOverPop('police') * 5 + avgCovOverPop('fire') * 5 + avgCovOverPop('park') * 6);
+  add('失業', -D.flow.unempRate * 120);
   // 税への不満は過去2年ほどの平均で効く（最後だけ減税しても、すぐには支持は戻らない）
-  const tp = (S.rates.res - 6) * 6 + (S.rates.prop - 1.4) * 18; S.taxMem = (S.taxMem ?? tp) + (tp - (S.taxMem ?? tp)) / 24; s -= Math.max(S.taxMem, tp * 0.5);
-  s += (t.popLow || 0) / Math.max(1, t.pop) * 8; // 戸建てのゆとりある住環境
-  if (D.util.untreated > 2000) s -= Math.min(6, D.util.untreated / 4000); // 生活排水が川や海を汚す
-  s -= Math.max(0, D.avgCommute - 35) * 0.5 + (D.avgCong > 0.9 ? 6 : 0);
-  let pp = 0; for (let i = 0; i < N; i++) { const q = tilePop(i); if (q) pp += q * D.pol[i]; } s -= pp / Math.max(1, t.pop) * 40;
-  if (D.util.wasteShort) s -= 4 + 20 * (1 - D.util.wasteRatio);
-  if (D.util.waterShort) s -= 4 + 18 * (1 - D.util.waterRatio);
+  const tp = (S.rates.res - 6) * 6 + (S.rates.prop - 1.4) * 18; S.taxMem = (S.taxMem ?? tp) + (tp - (S.taxMem ?? tp)) / 24; add('税率', -Math.max(S.taxMem, tp * 0.5));
+  add('戸建てのゆとり', (t.popLow || 0) / Math.max(1, t.pop) * 8); // 戸建てのゆとりある住環境
+  if (D.util.untreated > 2000) add('下水の未処理', -Math.min(6, D.util.untreated / 4000)); // 生活排水が川や海を汚す
+  add('通勤時間・渋滞', -(Math.max(0, D.avgCommute - 35) * 0.5 + (D.avgCong > 0.9 ? 6 : 0)));
+  let pp = 0; for (let i = 0; i < N; i++) { const q = tilePop(i); if (q) pp += q * D.pol[i]; } add('工場などの汚染', -pp / Math.max(1, t.pop) * 40);
+  if (D.util.wasteShort) add('ごみ処理の不足', -(4 + 20 * (1 - D.util.wasteRatio)));
+  if (D.util.waterShort) add('水不足', -(4 + 18 * (1 - D.util.waterRatio)));
+  D.apParts = ap;
   S.approval = clamp(S.approval + (clamp(s, 0, 100) - S.approval) * 0.15, 0, 100);
   (S.apHist = S.apHist || []).push(Math.round(S.approval)); if (S.apHist.length > 12) S.apHist.shift();
 }
@@ -460,11 +461,11 @@ function neighborEvents() {
   const y = S.month / 12, pop = D.tot.pop, ev = S.events, togo = S.neighbors[0], shiomi = S.neighbors[1], oku = S.neighbors[2], hongo = S.neighbors[3];
   if (!ev.mall && y >= 3 && togo.conn && pop > 1500 && rnd() < 0.04) { ev.mall = 1; togo.retail = Math.round(togo.retail * 1.35);
     HOOK.event({ title: '東郷市に大型ショッピングモールが開業', body: '東郷市の郊外、幹線道路沿いに延床面積10万㎡級のモールが開業しました。買回品の客が流れ、地元購買率が下がりそうです。', tip: 'mall',
-      choices: [{ t: '地元商店街を支援する（3億円・2年間）', fx: () => { S.funds -= 30000; S.boost.shop = S.month + 24; } }, { t: '様子を見る' }] }); }
+      choices: [{ t: '地元商店街を支援する（3億円・2年間）', cost: 30000, fx: () => { S.funds -= 30000; S.boost.shop = S.month + 24; } }, { t: '様子を見る' }] }); }
   if (!ev.fish && pop > 3000 && D.util.untreated > 2500 && rnd() < 0.06) { ev.fish = 1;
     HOOK.event({ title: '潮見市の漁協から抗議', body: '河口付近で水質が悪化し、ノリ養殖や漁獲に影響が出ていると潮見市が訴えています。あなたのまちの生活排水が、未処理のまま川へ流れています。', tip: 'watersheds',
       choices: [{ t: '3年以内に下水処理場を建てると約束する', fx: () => { shiomi.rel += 5; S.promise = { kind: 'sewage', due: S.month + 36 }; } },
-        { t: '補償金を払う（2億円）', fx: () => { S.funds -= 20000; shiomi.rel += 8; } }, { t: '取り合わない', fx: () => { shiomi.rel -= 15; } }] }); }
+        { t: '補償金を払う（2億円）', cost: 20000, fx: () => { S.funds -= 20000; shiomi.rel += 8; } }, { t: '取り合わない', fx: () => { shiomi.rel -= 15; } }] }); }
   if (S.promise && S.promise.kind === 'sewage') { if (S.facs.some(f => f.t === 'sewage' && f.conn)) { shiomi.rel += 10; S.promise = null; HOOK.toast('潮見市との約束を果たした', '関係が改善しました。'); }
     else if (S.month > S.promise.due) { shiomi.rel -= 25; S.promise = null; HOOK.toast('潮見市との約束を破った', '関係が大きく悪化しました。'); } }
   if (!ev.forest && y >= 2 && oku.conn && rnd() < 0.03) { ev.forest = 1;
@@ -472,7 +473,7 @@ function neighborEvents() {
       choices: [{ t: '協力する', fx: () => { ev.forestFund = 1; oku.rel += 15; } }, { t: '断る', fx: () => { oku.rel -= 10; } }] }); }
   if (!ev.factory && y >= 4 && D.tot.emptyI >= 6 && D.dem.i > 0 && rnd() < 0.05) { ev.factory = 1;
     HOOK.event({ title: '大手メーカーの工場が進出先を検討中', body: '従業員500人規模の工場が、あなたのまちと東郷市を比べています。補助金を出せば誘致できる見込みが高まります。空いている工業地が必要です。', tip: 'tax_corp',
-      choices: [{ t: '補助金10億円を出す（成功率75%）', fx: () => { S.funds -= 100000; if (rnd() < 0.75) { S.boost.factory = 500; HOOK.toast('工場の誘致に成功', '工業需要が大きく伸びます。'); } else { togo.jobs += 500; HOOK.toast('工場は東郷市に決まった', '補助金は返ってきません…'); } } },
+      choices: [{ t: '補助金10億円を出す（成功率75%）', cost: 100000, fx: () => { S.funds -= 100000; if (rnd() < 0.75) { S.boost.factory = 500; HOOK.toast('工場の誘致に成功', '工業需要が大きく伸びます。'); } else { togo.jobs += 500; HOOK.toast('工場は東郷市に決まった', '補助金は返ってきません…'); } } },
         { t: '補助金なしで交渉（成功率25%）', fx: () => { if (rnd() < 0.25) { S.boost.factory = 500; HOOK.toast('工場の誘致に成功', '工業需要が大きく伸びます。'); } else togo.jobs += 500; } }, { t: '見送る' }] }); }
   if (!ev.garbage && y >= 3 && hongo.rel >= 45 && S.facs.some(f => f.t === 'garbage' && f.conn) && rnd() < 0.05) { ev.garbage = 1;
     HOOK.event({ title: '本郷村からごみ処理の受託依頼', body: '本郷村が自前の清掃工場を閉じ、ごみ処理（約3,000人分）を有償で受託してほしいと申し入れてきました。年約4億円（月330万円）の収入になりますが、処理能力を使います。', tip: 'wide',

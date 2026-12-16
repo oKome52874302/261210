@@ -190,7 +190,7 @@ function drawFacility(g, f) {
     if (f.t === 'thermal') { g.fillStyle = '#7b8086'; g.fillRect(X + w - 10, Y - 12, 4, 18); g.fillStyle = 'rgba(170,170,170,.5)'; g.beginPath(); g.arc(X + w - 6, Y - 15, 4, 0, 7); g.fill(); }
     if (f.t === 'waterworks' || f.t === 'sewage') { g.fillStyle = R.dark ? '#2f6f88' : '#7fc0da'; g.beginPath(); g.arc(X + w * 0.3, Y + h * 0.65, 4, 0, 7); g.fill(); } }
   if (f.t !== 'station') drawSymbol(g, d.sym, X + w / 2, Y + h / 2 - (d.w >= 2 ? 3 : 1), d.w >= 2 ? 6.5 : 5);
-  if (!f.conn || (f.t === 'station' && !f.active)) { g.strokeStyle = '#d6127e'; g.lineWidth = 1.5; g.setLineDash([3, 2]); g.strokeRect(X + 1, Y + 1, w - 2, h - 2); g.setLineDash([]); }
+  if (!f.conn || (f.t === 'station' && !f.active)) { g.strokeStyle = '#d6127e'; g.lineWidth = 1.5; g.setLineDash([3, 2]); g.strokeRect(X + 1, Y + 1, w - 2, h - 2); g.setLineDash([]);  deadBadge(g, X + w - 2, Y + 2); }
 }
 
 /* ---------- メイン描画 ---------- */
@@ -308,13 +308,14 @@ function rampColor(ramp, t) {
   const aa = pa.length > 7 ? 0 : 1, ab = pb.length > 7 ? 0 : 1;
   return [...lerpC(a, b, u), aa + (ab - aa) * u];
 }
+function deadBadge(g, x, y) { const z = R.cam.z, r = Math.max(5, 7 / Math.max(z, 0.5)); g.fillStyle = '#d93025'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = r * 0.25; g.stroke(); g.fillStyle = '#fff'; g.font = `700 ${r * 1.5}px "BIZ UDPGothic",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', x, y + r * 0.08); } // 動いていない施設のしるし
 function drawOverlay(g) {
   const o = OVS[R.ov]; if (!R.ovc) { R.ovc = document.createElement('canvas'); R.ovc.width = W; R.ovc.height = H; }
   const c = R.ovc.getContext('2d'), img = c.createImageData(W, H), d = img.data;
   for (let i = 0; i < N; i++) { const v = o.f(i); if (v < 0) continue; const [r, gg, b, a] = rampColor(o.ramp, clamp(v, 0, 1)); d[i * 4] = r; d[i * 4 + 1] = gg; d[i * 4 + 2] = b; d[i * 4 + 3] = Math.round(a * 255 * 0.72); }
   c.putImageData(img, 0, 0);
   if (o.road) { for (let i = 0; i < N; i++) { if (!S.road[i]) continue; const [r, gg, b] = rampColor(o.ramp, clamp(o.f(i), 0, 1)); g.fillStyle = `rgb(${r},${gg},${b})`; g.fillRect((i % W) * TS + 4, ((i / W) | 0) * TS + 4, TS - 8, TS - 8); } return; }
-  g.imageSmoothingEnabled = false; g.drawImage(R.ovc, 0, 0, W * TS, H * TS); g.imageSmoothingEnabled = true;
+  g.imageSmoothingEnabled = R.style !== 'topo'; g.drawImage(R.ovc, 0, 0, W * TS, H * TS); g.imageSmoothingEnabled = true; // 地図スタイルではなめらかに
 }
 function screenToTile(sx, sy) { const wx = R.cam.x + sx / R.cam.z, wy = R.cam.y + sy / R.cam.z; return [Math.floor(wx / TS), Math.floor(wy / TS)]; }
 function clampCam() { const c = R.cam, mw = W * TS, mh = H * TS, vw = R.vw / c.z, vh = R.vh / c.z;
@@ -370,7 +371,7 @@ function drawFacilityAtlas(g, f) {
   else if (f.t === 'station') { g.fillStyle = dk ? '#3a4245' : '#fff'; g.fillRect(X + 2, Y + 4, w - 4, h - 8); g.strokeStyle = dk ? '#e8eef0' : '#1d2a30'; g.lineWidth = 1.6; g.strokeRect(X + 2, Y + 4, w - 4, h - 8); }
   else { const ix = Math.max(3, w * 0.2), iy = Math.max(3, h * 0.22); g.fillStyle = dk ? shade(base, 0.42) : shade(base, 0.9); g.fillRect(X + ix, Y + iy, w - ix * 2, h - iy * 2); g.strokeStyle = ln; g.strokeRect(X + ix + .5, Y + iy + .5, w - ix * 2 - 1, h - iy * 2 - 1); }
   if (f.t !== 'station' && R.cam.z >= 0.7) drawSymbol(g, d.sym, X + w / 2, Y + h / 2, d.w >= 2 ? 5.5 : 4.5);
-  if (!f.conn || (f.t === 'station' && !f.active)) { g.strokeStyle = '#d6127e'; g.lineWidth = 1.5; g.setLineDash([3, 2]); g.strokeRect(X + 1, Y + 1, w - 2, h - 2); g.setLineDash([]); }
+  if (!f.conn || (f.t === 'station' && !f.active)) { g.strokeStyle = '#d6127e'; g.lineWidth = 1.5; g.setLineDash([3, 2]); g.strokeRect(X + 1, Y + 1, w - 2, h - 2); g.setLineDash([]);  deadBadge(g, X + w - 2, Y + 2); }
 }
 const POIW = { conv: ['#1a73e8', '買'], sup: ['#1a73e8', '買'], bank: ['#0f9d8f', '¥'], gas: ['#5f6368', 'G'], rest: ['#f29900', '食'], post: ['#5f6368', '〒'], temple: ['#8d6e63', '卍'], shrine: ['#8d6e63', '⛩'] };
 function poiIcon(g, p, x, y) {
