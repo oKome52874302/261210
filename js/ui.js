@@ -637,9 +637,10 @@ function boot(data) {
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { U.tab = b.dataset.tab; renderTabs(); renderPanel(true); $('#panel').scrollTop = 0; });
   $('#undoBtn').onclick = undo; updUndo();
   $('#routeBtn').onclick = () => { U.straight = U.straight === false ? 'diag' : U.straight === 'diag' ? true : false; $('#routeBtn').textContent = { false: '引き方：自動ルート', diag: '引き方：斜め', true: '引き方：L字' }[U.straight]; U.pvKey = ''; };
-  const applyStyle = () => { $('#styleBtn').textContent = R.style === 'atlas' ? '地形図にする' : '道路地図にする'; if (S) buildTerrain(); R.forestVer = null; R.dirty = true; };
-  try { R.style = localStorage.getItem('zk-style') || 'atlas'; } catch (e) { }
-  $('#styleBtn').onclick = () => { R.style = R.style === 'atlas' ? 'topo' : 'atlas'; try { localStorage.setItem('zk-style', R.style); } catch (e) { } applyStyle(); }; applyStyle();
+  const STN = { web: 'ナビ地図', atlas: '道路地図', topo: '地形図' };
+  const applyStyle = () => { $('#styleBtn').textContent = '表示：' + STN[R.style] + ' ▸'; if (S) buildTerrain(); R.forestVer = null; R.dirty = true; };
+  try { R.style = localStorage.getItem('zk-style') || 'web'; if (!STN[R.style]) R.style = 'web'; } catch (e) { }
+  $('#styleBtn').onclick = () => { R.style = { web: 'atlas', atlas: 'topo', topo: 'web' }[R.style]; try { localStorage.setItem('zk-style', R.style); } catch (e) { } applyStyle(); }; applyStyle();
   $('#menuBtn').onclick = menu; $('#sideBtn').onclick = () => $('#side').classList.toggle('open'); $('#sideClose').onclick = closeSide;
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && !U.evq.length && !$('#mBody').querySelector('[data-k]') && $('#mBody').querySelector('[data-close]')) closeModal(); });
   window.claude?.hot?.snapshot?.(() => S ? { save: serialize(), cam: R.cam, tool: U.tool, tab: U.tab, speed: U.speed } : {});
