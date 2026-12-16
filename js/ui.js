@@ -8,7 +8,7 @@ const fmtN = v => Math.round(v).toLocaleString('ja-JP');
 const pct = v => (v * 100).toFixed(0) + '%';
 
 /* ---------- フック ---------- */
-HOOK.tip = id => { if (!id || !TIPS[id] || S.tips[id] !== undefined) return; S.tips[id] = S.month; U.tipq.push(id); };
+HOOK.tip = id => { if (!id || !TIPS[id] || S.tips[id] !== undefined) return; S.tips[id] = S.month; U.tipq.push(id); U.tabsDirty = true; };
 HOOK.toast = (t, b) => toast(t, b);
 HOOK.year = (y, dp, df) => toast(`${y}年のまとめ`, `人口 ${dp >= 0 ? '+' : ''}${fmtN(dp)}人・資金 ${df >= 0 ? '+' : ''}${fmtMoney(df).replace('−', '-')}`);
 HOOK.event = e => { U.evq.push(e); };
@@ -18,10 +18,11 @@ function toast(title, body, cls = '', btn) {
   const el = document.createElement('div'); el.className = 'toast ' + cls;
   el.innerHTML = `<b>${esc(title)}</b><div>${esc(body || '')}</div>`;
   if (btn) { const b = document.createElement('button'); b.textContent = btn.t; b.onclick = () => { btn.fn(); el.remove(); }; el.appendChild(b); }
-  $('#toasts').prepend(el); const mx = innerWidth < 600 ? 1 : 2; while ($('#toasts').children.length > mx) $('#toasts').lastChild.remove();
-  setTimeout(() => el.remove(), btn ? 9000 : 5000);
+  el.onclick = e => { if (e.target.tagName !== 'BUTTON') el.remove(); }; // タップで消せる
+  $('#toasts').prepend(el); while ($('#toasts').children.length > 1) $('#toasts').lastChild.remove();
+  setTimeout(() => el.remove(), btn ? 6000 : 3800);
 }
-function showTip(id) { const t = TIPS[id]; modal(`<p class="cat">Tips ／ ${esc(t.cat)}</p><h2>${esc(t.t)}</h2><p>${esc(t.b)}</p><div class="choices"><button class="primary" data-close>閉じる</button></div>`); }
+function showTip(id) { const t = TIPS[id]; if (S) { (S.tipsRead = S.tipsRead || {})[id] = 1; renderTabs(); } modal(`<p class="cat">Tips ／ ${esc(t.cat)}</p><h2>${esc(t.t)}</h2><p>${esc(t.b)}</p><div class="choices"><button class="primary" data-close>閉じる</button></div>`); }
 
 /* ---------- モーダル ---------- */
 function modal(html, onReady) {
@@ -42,9 +43,11 @@ function runEvents() {
 }
 function alertTip(t) { const box = document.createElement('div'); box.className = 'insp'; box.innerHTML = `<h4>${esc(t.t)}</h4><p style="margin:0;font-size:14px">${esc(t.b)}</p>`; const ev = $('#evTip'); if (ev) ev.replaceWith(box); }
 function flushTips(now) {
-  if (!U.tipq.length || now - U.lastTip < 3500) return;
-  const id = U.tipq.shift(), t = TIPS[id]; U.lastTip = now;
-  toast(t.t, t.b.slice(0, 56) + '…', 'tip', { t: 'Tips を読む', fn: () => showTip(id) });
+  // Tipsは画面をふさがないよう、小さな札で1分に1つまで。あとは「Tips」タブに静かにたまる（未読の数を表示）
+  if (!U.tipq.length || (U.lastTip && now - U.lastTip < 60000)) return;
+  const id = U.tipq.shift(), t = TIPS[id]; U.lastTip = now; U.tipq.length = 0;
+  const c = $('#tipChip'); c.innerHTML = `💡 <b>Tips</b> ${esc(t.t)}`; c.hidden = false; c.onclick = () => { c.hidden = true; showTip(id); };
+  clearTimeout(U.tipT); U.tipT = setTimeout(() => { c.hidden = true; }, 6000); renderTabs();
 }
 
 /* ---------- 道具 ---------- */
@@ -257,10 +260,10 @@ function nextStep() {
 }
 function renderGuide() {
   const g = $('#guide'); const s = U.guideOff || tutOn() ? null : nextStep();
-  if (!s) { g.hidden = true; return; } g.hidden = false;
+  if (!s || s[2] === U.tool) { g.hidden = true; g.dataset.k = ''; return; } g.hidden = false;
   const [title, body, act] = s; const key = title + body; if (g.dataset.k === key) return; g.dataset.k = key;
   const lab = act.startsWith('tab:') ? 'タブを開く' : (TOOLS.find(x => x.id === act) || {}).name + 'を選ぶ';
-  g.innerHTML = `<div><b>${esc(title)}</b><span>${esc(body)}</span></div><button class="primary" id="gAct">${esc(lab)}</button><button class="ghost" id="gX" aria-label="ガイドを閉じる">×</button>`;
+  g.innerHTML = `<div title="${esc(body)}"><b>${esc(title)}</b><span>${esc(body)}</span></div><button class="primary" id="gAct">${esc(lab)}</button><button class="ghost" id="gX" aria-label="ガイドを閉じる">×</button>`;
   $('#gAct').onclick = () => { if (act.startsWith('tab:')) { U.tab = act.slice(4); renderTabs(); renderPanel(true); openSide(); } else setTool(act); };
   $('#gX').onclick = () => { U.guideOff = true; g.hidden = true; };
 }
@@ -268,6 +271,7 @@ function renderGuide() {
 /* ---------- 上部バー ---------- */
 function renderTop() {
   if (!S || !D) return;
+  { const n = warnings().length, b = $('#wBadge'); if (b) { b.hidden = !n; b.textContent = n; } }
   $('#cityName').textContent = S.name; $('#date').textContent = `${yearOf(S.month)}年${S.month % 12 + 1}月`;
   $('#kFunds').textContent = fmtMoney(S.funds); $('#kFunds').className = 'num' + (S.funds < 0 ? ' down' : '');
   const n = D.fin ? D.fin.net : 0; $('#kNet').textContent = D.fin ? (n >= 0 ? '+' : '') + fmtMoney(n).replace('−', '-') + '/月' : ''; $('#kNet').className = 'num ' + (n >= 0 ? 'up' : 'down');
@@ -278,7 +282,11 @@ function renderTop() {
 function setSpeed(s) { if (s && !U.speed) U.last = performance.now(); if (!s && U.speed) U.prevSpeed = U.speed; U.speed = s; document.querySelectorAll('.speed button').forEach(b => b.classList.toggle('on', +b.dataset.sp === s)); }
 
 /* ---------- 右パネル ---------- */
-function renderTabs() { document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === U.tab)); }
+function renderTabs() {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === U.tab));
+  if (U.tab === 'tips' && S) { S.tipsRead = S.tipsRead || {}; for (const k in S.tips) S.tipsRead[k] = 1; }
+  const tb = document.querySelector('.tabs button[data-tab="tips"]'); if (tb && S) { const n = Object.keys(S.tips || {}).filter(k => !(S.tipsRead || {})[k]).length; tb.innerHTML = `Tips${n ? `<span class="tnew">${n}</span>` : ''}`; }
+}
 function renderPanel(force) {
   if (!S || !D) return;
   if (!force && U.panelVer === D.ver) return; U.panelVer = D.ver;
@@ -444,7 +452,8 @@ function bindPanel(el) {
   el.querySelectorAll('[data-rn]').forEach(x => x.onclick = () => renameDialog(x.dataset.rn, x.dataset.cur));
   el.querySelectorAll('[data-goto]').forEach(x => x.onclick = () => { const nb = S.neighbors.find(n => n.id === x.dataset.goto); centerOn(nb.ex, nb.ey, Math.max(R.cam.z, 1.2)); closeSide(); });
 }
-function openSide() { $('#side').classList.add('open'); }
+function openSide() { $('#side').classList.add('open'); if (!document.body.classList.contains('dock')) setDock(true, true); }
+function setDock(on, temp) { document.body.classList.toggle('dock', on); $('#sideBtn').setAttribute('aria-label', on ? '情報パネルを閉じる' : '情報パネルを開く'); if (!temp) try { localStorage.setItem('zk-dock', on ? '1' : '0'); } catch (e) { } if (on) renderPanel(true); }
 function closeSide() { $('#side').classList.remove('open'); }
 
 /* ---------- 新しいゲーム・メニュー ---------- */
@@ -648,7 +657,7 @@ function frame(now) {
     U.last = now; tick(); R.dirty = true; renderTop();
     if (S.month % 12 === 0) save(true);
   }
-  if (S) { runEvents(); flushTips(now); if (D.namesVer !== D.ver && now - (U.lastNames || 0) > 700) { U.lastNames = now; computeNames(); R.dirty = true; } if (R.dirty) draw(); if (U.ver !== D.ver && now - (U.lastPanel || 0) > 500) { U.ver = D.ver; U.lastPanel = now; renderPanel(); renderGuide(); }
+  if (S) { runEvents(); flushTips(now); if (U.tabsDirty) { U.tabsDirty = false; renderTabs(); } if (D.namesVer !== D.ver && now - (U.lastNames || 0) > 700) { U.lastNames = now; computeNames(); R.dirty = true; } if (R.dirty) draw(); if (U.ver !== D.ver && now - (U.lastPanel || 0) > 500) { U.ver = D.ver; U.lastPanel = now; renderPanel(); renderGuide(); }
     if (now - (U.lastTut || 0) > 400) { U.lastTut = now; tutCheck(); renderTut(); } }
   requestAnimationFrame(frame);
 }
@@ -658,6 +667,7 @@ function boot(data) {
   th(); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { th(); if (S) buildTerrain(); });
   new MutationObserver(() => { const d0 = R.dark; th(); if (S && d0 !== R.dark) { buildTerrain(); buildTools(); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   buildTools(); bindInput();
+  try { setDock(localStorage.getItem('zk-dock') === '1', true); } catch (e) { setDock(false, true); }
   const ro = new ResizeObserver(resize); ro.observe($('#mapwrap')); resize();
   $('#ovSel').innerHTML = Object.entries(OVS).map(([k, o]) => `<option value="${k}">${o.n}</option>`).join('');
   $('#ovSel').onchange = e => { setOverlay(e.target.value, true);
@@ -670,7 +680,7 @@ function boot(data) {
   const applyStyle = () => { $('#styleBtn').textContent = '表示：' + STN[R.style] + ' ▸'; if (S) buildTerrain(); R.forestVer = null; R.dirty = true; };
   try { R.style = localStorage.getItem('zk-style') || 'web'; if (!STN[R.style]) R.style = 'web'; } catch (e) { }
   $('#styleBtn').onclick = () => { R.style = { web: 'atlas', atlas: 'topo', topo: 'web' }[R.style]; try { localStorage.setItem('zk-style', R.style); } catch (e) { } applyStyle(); }; applyStyle();
-  $('#menuBtn').onclick = menu; $('#sideBtn').onclick = () => $('#side').classList.toggle('open'); $('#sideClose').onclick = closeSide;
+  $('#menuBtn').onclick = menu; $('#sideBtn').onclick = () => { if (matchMedia('(min-width:901px) and (min-height:501px)').matches) setDock(!document.body.classList.contains('dock')); else $('#side').classList.toggle('open'); }; $('#sideClose').onclick = closeSide;
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && !U.evq.length && !$('#mBody').querySelector('[data-k]') && $('#mBody').querySelector('[data-close]')) closeModal(); });
   window.claude?.hot?.snapshot?.(() => S ? { save: serialize(), cam: R.cam, tool: U.tool, tab: U.tab, speed: U.speed } : {});
   if (data && data.save) { try { deserialize(data.save); afterLoad(); Object.assign(R.cam, data.cam || {}); clampCam(); U.tab = data.tab || 'ov'; renderTabs(); setSpeed(data.speed ?? 1); } catch (e) { data = null; } }

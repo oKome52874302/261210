@@ -33,7 +33,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .speed{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .speed button{border:0;border-radius:0;min-width:48px;padding:0 10px;font-size:13px;background:var(--panel)}
 .speed button.on{background:var(--ink);color:var(--bg)}
-#sideBtn{display:none}
+#sideBtn{position:relative}
+#wBadge{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;border-radius:10px;background:#d93025;color:#fff;font-size:12px;font-weight:700;line-height:20px;padding:0 5px;text-align:center}
+#wBadge[hidden]{display:none}
 #tools{grid-row:2;overflow-y:auto;border-right:1px solid var(--line);padding:8px 6px 24px;background:var(--bg)}
 .tg{font-size:13px;color:var(--mute);margin:10px 4px 4px}
 .tool{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:58px;padding:4px 2px;margin-bottom:4px;font-size:13px;line-height:1.2;border-radius:10px;text-align:center}
@@ -331,3 +333,42 @@ body.tutoring #toasts{top:auto;bottom:84px}
 @media (orientation:landscape) and (max-height:500px){#cfm{bottom:52px;left:auto;right:60px;transform:none}}
 
 .pols{list-style:none;padding:0;margin:0 0 12px}.pols li{padding:8px 0;border-bottom:1px solid var(--line);font-size:13px;line-height:1.45}.ptag{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;margin-right:6px;color:#fff}.ptag.ok{background:#1e8e3e}.ptag.ng{background:#d93025}
+
+/* 情報パネルは必要なときだけ（PC）：開くと右に並び、閉じると地図が広がる */
+@media (min-width:901px) and (min-height:501px){
+  #app{grid-template-columns:92px minmax(0,1fr)}
+  body.dock #app{grid-template-columns:92px minmax(0,1fr) 352px}
+  body:not(.dock) #side{display:none}
+  #sideClose{display:none}
+}
+/* ガイドは1行の札に */
+#guide{width:auto;max-width:min(620px,calc(100% - 24px));padding:5px 5px 5px 12px;border-width:1.5px;border-radius:12px;gap:8px}
+#guide>div{flex-direction:row;align-items:baseline;gap:8px;min-width:0;overflow:hidden}
+#guide>div b{font-size:14px;white-space:nowrap}
+#guide>div span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;color:var(--mute,#666)}
+#guide .primary{min-height:36px;padding:0 12px;font-size:13px}
+#guide #gX{width:36px;min-height:36px}
+/* お知らせは小さく1つだけ */
+#toasts{width:min(300px,calc(100% - 24px))}
+.toast{padding:7px 10px;font-size:12px;cursor:pointer}
+.toast b{font-size:13px}
+#tipChip{position:absolute;left:12px;bottom:80px;z-index:3;max-width:min(360px,calc(100% - 90px));min-height:36px;border-radius:18px;padding:0 14px;font-size:13px;background:var(--panel);border:1px solid var(--line);box-shadow:0 3px 12px rgba(0,0,0,.12);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;animation:pop .2s}
+#tipChip[hidden]{display:none}
+.tabs .tnew{display:inline-block;min-width:16px;height:16px;border-radius:8px;background:#d93025;color:#fff;font-size:10px;line-height:16px;margin-left:3px;padding:0 4px;vertical-align:2px}
+@media (max-width:900px){#guide>div span{display:none} #tipChip{bottom:120px}}
+@media (orientation:landscape) and (max-height:500px){#tipChip{bottom:52px}}
+/* スマホ縦：上のバー・道具・下のバーを詰めて地図を広く */
+@media (max-width:600px){
+  .kpi small{display:none}
+  .kpis{gap:10px}.kpi b{font-size:15px}
+  #top{padding:4px 10px;gap:4px 6px}
+  #tools{padding:4px;gap:3px}
+  .tool{width:58px;min-height:48px;font-size:11px;padding:2px}
+  .tool>:first-child{transform:scale(.82);margin:-3px 0}
+  #ovBar{padding:3px 5px}
+  #ovBar select,#ovBar button{min-height:36px;font-size:13px}
+  #toasts{top:auto;bottom:62px;left:8px;right:64px;width:auto}
+}
+@media (orientation:landscape) and (max-height:500px){
+  #toasts{top:auto;bottom:52px;right:60px;left:auto;width:min(300px,45%)}
+}
