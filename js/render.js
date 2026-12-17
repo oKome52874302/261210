@@ -55,7 +55,7 @@ ATL.web = { sea: '#aadaff', seaDeep: '#9fd3fb', river: '#aadaff', riverEdge: '#9
   street: '#ffffff', streetCase: '#d5d8dc', major: '#ffffff', majorCase: '#bfc4ca', ave: '#fcd56b', aveCase: '#e8b33c', bridge: '#9aa0a6', rail: '#9aa0a6',
   town: '#5f6368', halo: 'rgba(255,255,255,.96)', fac: '#5f6368', area: '#5f6368', road: '#5f6368', water: '#3f7cc0', cross: '#5f6368', pad: '#eef0f2' };
 ATL.webDark = { sea: '#17263c', seaDeep: '#142236', river: '#1c3150', riverEdge: '#22395a', ink: '#e8eaed', land: [[0, '#242f3e'], [60, '#263241'], [160, '#2a3543'], [320, '#2f3947']], tree: '#263c3f',
-  street: '#38414e', streetCase: '#212a37', major: '#465161', majorCase: '#2a3340', ave: '#746855', aveCase: '#1f2835', bridge: '#5b6676', rail: '#7d8794',
+  street: '#566173', streetCase: '#1b2330', major: '#68748a', majorCase: '#1f2835', ave: '#746855', aveCase: '#1f2835', bridge: '#5b6676', rail: '#7d8794',
   town: '#9ca5b3', halo: 'rgba(23,32,44,.92)', fac: '#9ca5b3', area: '#9ca5b3', road: '#9ca5b3', water: '#6f9ad1', cross: '#9ca5b3', pad: '#2c3644' };
 const WEB = () => R.style === 'web';
 const A = () => WEB() ? (R.dark ? ATL.webDark : ATL.web) : R.dark ? ATL.dark : ATL.light;
@@ -274,14 +274,15 @@ function draw() {
   for (const nb of S.neighbors) {
     if (!nb.stub) continue; const sx = (nb.ex * TS + TS / 2 - cam.x) * cam.z, sy = (nb.ey * TS + TS / 2 - cam.y) * cam.z;
     const txt = `${nb.name}  ${nb.dist}km`; g.font = '700 13px "BIZ UDPGothic",sans-serif'; const tw = g.measureText(txt).width + 26;
-    let bx = sx - tw / 2, by = sy - 13; if (nb.dx === -1) bx = sx - tw - 4; if (nb.dx === 1) bx = sx + 4; if (nb.dy === 1) by = sy + 8;
+    let bx = sx - tw / 2, by = sy - 13; if (nb.dx === -1) { bx = sx - tw - 4; by = sy - 42; } if (nb.dx === 1) { bx = sx + 4; by = sy - 42; } if (nb.dy === 1) { bx = sx + 14; by = sy + 6; } // 札は道路の入口をふさがないよう、すぐ横に
     bx = clamp(bx, 6, R.vw - tw - 6); by = clamp(by, 6, R.vh - 32);
     g.fillStyle = p.labelBg; g.strokeStyle = nb.conn ? '#3a9d4a' : (R.dark ? '#6b7a80' : '#9aa5aa'); g.lineWidth = 1.5;
     g.beginPath(); g.roundRect(bx, by, tw, 26, 6); g.fill(); g.stroke();
     g.fillStyle = nb.conn ? '#3a9d4a' : '#9aa5aa'; g.beginPath(); g.arc(bx + 12, by + 13, 4, 0, 7); g.fill();
     g.fillStyle = p.label; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(txt, bx + 21, by + 14);
   }
-  R.dirty = false;
+  if (drawLinkTargets(g, cam)) { R.dirty = false; R.anim = true; return; }
+  R.anim = false; R.dirty = false;
 }
 const OVS = {
   none: { n: 'なし' },
@@ -389,6 +390,25 @@ function poiIcon(g, p, x, y) {
     case 'shrine': { const c = A().town; g.strokeStyle = A().halo; g.lineWidth = 4; const tor = () => { g.beginPath(); g.moveTo(x - 6, y - 4); g.lineTo(x + 6, y - 4); g.moveTo(x - 4.5, y - 1); g.lineTo(x + 4.5, y - 1); g.moveTo(x - 3.5, y - 4); g.lineTo(x - 3.5, y + 6); g.moveTo(x + 3.5, y - 4); g.lineTo(x + 3.5, y + 6); g.stroke(); };
       tor(); g.strokeStyle = c; g.lineWidth = 1.5; tor(); break; }
   }
+}
+// まだ隣町とつながっていないとき：つなぐ先（地図の端から出ている短い道路の先）を、点滅する丸で示す
+function nearestNeighbor() {
+  const h = S.facs.find(f => f.t === 'cityhall'); if (!h) return null; let best = null;
+  for (const nb of S.neighbors) { if (!nb.stub) continue; const e = nb.stub[2], d = Math.hypot(e % W - h.x, ((e / W) | 0) - h.y); if (!best || d < best.d) best = { nb, d: Math.round(d), x: e % W, y: (e / W) | 0 }; }
+  return best;
+}
+function drawLinkTargets(g, cam) {
+  if (R.ls > 1 || !hasHall() || S.neighbors.some(n => n.conn)) return false;
+  const near = nearestNeighbor(), still = matchMedia('(prefers-reduced-motion: reduce)').matches, t = still ? 0.4 : (performance.now() % 1500) / 1500;
+  for (const nb of S.neighbors) { if (!nb.stub) continue; const e = nb.stub[2], sx = ((e % W) * TS + TS / 2 - cam.x) * cam.z, sy = (((e / W) | 0) * TS + TS / 2 - cam.y) * cam.z, main = near && near.nb === nb;
+    if (sx < -40 || sy < -40 || sx > R.vw + 40 || sy > R.vh + 40) continue;
+    g.strokeStyle = `rgba(255,109,0,${(1 - t) * (main ? 0.9 : 0.6)})`; g.lineWidth = 3; g.beginPath(); g.arc(sx, sy, 8 + t * (main ? 16 : 10), 0, 7); g.stroke();
+    g.fillStyle = '#ff6d00'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, main ? 7 : 5, 0, 7); g.fill(); g.stroke();
+    if (main) { const txt = 'ここまで道路を引く', tw = (g.font = '700 13px "BIZ UDPGothic",sans-serif', g.measureText(txt).width + 16); let bx = sx - tw / 2, by = sy + 16;
+      if (nb.dy === 1) { bx = sx + 16; by = sy - 13; } else by = sy + 18; // 札（町の名前）と重ならないよう、東西の端なら下、北の端なら右に
+      bx = clamp(bx, 6, R.vw - tw - 6); by = clamp(by, 6, R.vh - 32);
+      g.fillStyle = '#ff6d00'; g.beginPath(); g.roundRect(bx, by, tw, 26, 13); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(txt, bx + 8, by + 14); } }
+  return !still;
 }
 function drawLabels(g) {
   if (!D.labels) return; const cam = R.cam, z = cam.z, a = A(), boxes = [], k = R.ls || 1;

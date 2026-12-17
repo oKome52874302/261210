@@ -141,7 +141,8 @@ function updatePreview(x0, y0, x1, y1) {
   const t = TOOLS.find(x => x.id === U.tool); let pv = null, txt = '';
   const key = [U.tool, x0, y0, x1, y1, U.straight, U.shift].join(); if (key === U.pvKey && R.preview) return; U.pvKey = key;
   if (t.kind === 'path') { pv = planPath(t.id, x0, y0, x1, y1, U.shift ? true : U.straight); txt = `${t.name} ${pv.cells.length}マス：${fmtMoney(pv.cost)}${pv.routed ? '（自動ルート）' : ''}${pv.ok ? '' : '<br><span class="warn">通れないマスがあります</span>'}`;
-    const br = pv.cells.filter(([x, y]) => T.water[y * W + x]).length; if (br && t.id !== 'levee') txt += `<br>うち橋 ${br}マス`; }
+    const br = pv.cells.filter(([x, y]) => T.water[y * W + x]).length; if (br && t.id !== 'levee') txt += `<br>うち橋 ${br}マス`;
+    if (t.id !== 'levee' && t.id !== 'rail') { const cs = new Set(pv.cells.map(([x, y]) => y * W + x)), hit = S.neighbors.find(nb => !nb.conn && nb.stub && nb.stub.some(i => cs.has(i) || [1, -1, W, -W].some(o => cs.has(i + o)))); if (hit) txt += `<br><b style="color:#1e8e3e">✓ ${esc(hit.name)}の道路に届きます</b>`; } }
   else if (t.kind === 'rect' && t.zone) { pv = planZone(t.zone, x0, y0, x1, y1); txt = `${t.name} ${pv.n}マス：${fmtMoney(pv.cost)}`; if (pv.cells.some(([x, y, ok]) => !ok && T.slopeP[y * W + x] > 15)) txt += '<br><span class="warn">傾斜15%超のマスは指定できません</span>';
     const fl = pv.cells.filter(([x, y, ok]) => ok && floodEff(y * W + x) > 0.4).length; if (fl) txt += `<br><span class="warn">浸水リスクの高いマスが ${fl} あります</span>`;
     const far = pv.cells.filter(([x, y, ok]) => ok && !nearRoad(x, y, t.zone === 6 ? 5 : 3)).length; if (far) txt += `<br><span class="warn">道路から遠い ${far} マスには建物が建ちません</span>`; }
@@ -205,7 +206,7 @@ const TUT = [
   { t: 'ようこそ「ゼロからの街」へ', b: '何もない土地に道路を引き、家を建てると、地図に町名やお店が増えていきます。ドラッグで地図を動かし、ホイールやピンチで拡大・縮小できます。', next: true },
   { t: '① 役場を建てる', b: '「役場」を選ぶと、建てやすい場所が緑で表示されます。濃い緑のところをタップし、下に出る「✅ 決定」を押します。', tool: 'cityhall', done: () => hasHall() },
   { t: '② 役場に道路をつなぐ', b: '「道路」を選び、役場のすぐ横からドラッグして道路を引き、「✅ 決定」を押します。やり直すときは「❌ やめる」。', tool: 'road', done: () => D.mainComp >= 0 },
-  { t: '③ 隣町までつなぐ', b: '地図の端にある隣町のラベル（東郷市など）まで道路をドラッグ。安いルートを自動で通ります。隣町は通勤や買い物の行き先になります。', tool: 'road', done: () => S.neighbors.some(n => n.conn) },
+  { t: '③ 隣町までつなぐ', b: () => linkHint() + 'どれか1つの町とつながればOK。隣町は通勤や買い物の行き先になります。', look: true, tool: 'road', done: () => S.neighbors.some(n => n.conn) },
   { t: '④ 住宅地をつくる', b: '「住宅(低)」を選び、道路沿いをドラッグで囲んで「✅ 決定」。道路から3マス以内でないと家は建ちません。', tool: 'z1', done: () => S.zone.some(z => z === 1) },
   { t: '⑤ 時間を進める', b: '上の ▶ を押すと月日が進み、家が建ち始めます。人口が50人になるまで待ちましょう。', target: '.speed', done: () => D.tot.pop >= 50 },
   { t: '⑥ 地図に名前が生まれる', b: '人が住むと町ができ、町名と丁目が地図に描かれます。名前は地形と時代で変わります（川沿いは「〜瀬」、高台は「〜台」、後から開発した郊外は「〜が丘」など）。拡大して見てみましょう。', next: true },
@@ -215,7 +216,9 @@ const TUT = [
   { t: 'あとは自由に！', b: 'メニューの「地図を画像にする」で、方位と縮尺の入った地図として保存できます。「目標」タブには、まちの年表がたまっていきます。', target: '#menuBtn', next: true },
 ];
 function tutOn() { return S && S.tut >= 0 && S.tut < TUT.length; }
+function syncWarnChip() { const c = $('#warnChip'); if (c && tutOn()) c.hidden = true; }
 function renderTut() {
+  syncWarnChip();
   const el = $('#tut'); document.querySelectorAll('.tut-hl').forEach(e => e.classList.remove('tut-hl'));
   document.body.classList.toggle('tutoring', tutOn());
   if (!tutOn()) { el.hidden = true; return; }
@@ -225,10 +228,11 @@ function renderTut() {
   if (el.dataset.k !== key) {
     el.dataset.k = key;
     if (mini) { el.innerHTML = `<span class="tp">${S.tut + 1}/${TUT.length}</span><b>${esc(st.t)}</b><button class="ghost" id="tOpen" aria-label="説明を開く">説明</button>`; el.querySelector('#tOpen').onclick = () => { U.tutOpen = true; el.dataset.k = ''; renderTut(); }; }
-    else el.innerHTML = `<div class="tp">${S.tut + 1} / ${TUT.length}</div><b>${esc(st.t)}</b><p>${esc(st.b)}</p><div class="tb">${(st.tool && U.tool === st.tool) || U.tutOpen ? '<button id="tMin">たたむ</button>' : ''}
+    else el.innerHTML = `<div class="tp">${S.tut + 1} / ${TUT.length}</div><b>${esc(st.t)}</b><p>${esc(typeof st.b === 'function' ? st.b() : st.b)}</p><div class="tb">${st.look ? '<button id="tLook">つなぐ先を見る</button>' : ''}${(st.tool && U.tool === st.tool) || U.tutOpen ? '<button id="tMin">たたむ</button>' : ''}
       ${tool && U.tool !== st.tool ? `<button class="primary" id="tGo">${esc(tool.name)}を選ぶ</button>` : ''}${st.next ? `<button class="primary" id="tNext">${S.tut === TUT.length - 1 ? 'はじめる' : '次へ'}</button>` : ''}${st.skip ? '<button id="tSkip">あとでやる</button>' : ''}
       <button class="ghost" id="tEnd">チュートリアルを終える</button></div>`;
     const b = (id, fn) => { const e = el.querySelector(id); if (e) e.onclick = fn; };
+    b('#tLook', lookLink);
     b('#tGo', () => { U.tutOpen = false; setTool(st.tool); el.dataset.k = ''; renderTut(); }); b('#tNext', tutNext); b('#tSkip', tutNext);
     b('#tMin', () => { U.tutOpen = false; U.tutSeen = S.tut; el.dataset.k = ''; renderTut(); });
     b('#tEnd', () => { S.tut = -1; try { localStorage.setItem('zk-tut', '1'); } catch (e) { } renderTut(); renderGuide(); });
@@ -236,6 +240,12 @@ function renderTut() {
   const tgt = st.tool ? document.querySelector(`.tool[data-tool="${st.tool}"]`) : st.target ? document.querySelector(st.target) : null;
   if (tgt && !(st.tool && U.tool === st.tool)) { tgt.classList.add('tut-hl'); if (!U.tutScrolled) { U.tutScrolled = 1; tgt.scrollIntoView({ block: 'nearest', inline: 'center' }); } }
 }
+// 隣町へのつなぎ方：いちばん近い町と、オレンジの丸（短い道路の先）を案内する
+function linkHint() { const n = nearestNeighbor(); if (!n) return '地図の端から出ている短い道路の先（オレンジの丸）まで、役場からの道路をドラッグして「✅ 決定」。';
+  const dir = { E: '右（東）', W: '左（西）', N: '上（北）', NE: '右上（北東）' }[n.nb.edge] || '';
+  return `地図の${dir}の端、「${n.nb.name}」の札のそばに短い道路があり、その先がオレンジの丸で点滅しています。役場からの道路を、その丸までドラッグして「✅ 決定」（いちばん近いのは${n.nb.name}・約${n.d}マス）。`; }
+function lookLink() { const n = nearestNeighbor(), h = S.facs.find(f => f.t === 'cityhall'); if (!n || !h) return;
+  const w = Math.abs(n.x - h.x) + 8, hh = Math.abs(n.y - h.y) + 8, z = clamp(Math.min(R.vw / (w * TS), R.vh / (hh * TS)) * 0.8, 0.25, 1.6); centerOn((n.x + h.x) / 2, (n.y + h.y) / 2, z); U.tutOpen = false; $('#tut').dataset.k = ''; renderTut(); }
 function tutNext() { S.tut++; U.tutScrolled = 0; U.tutOpen = false; if (S.tut >= TUT.length) { S.tut = -1; try { localStorage.setItem('zk-tut', '1'); } catch (e) { } } $('#tut').dataset.k = ''; renderTut(); renderGuide(); }
 function tutCheck() { if (!tutOn()) return; const st = TUT[S.tut]; if (st.done && st.done()) { setStatus(`<b>できました！</b>　${esc(st.t.replace(/^[①-⑨]\s*/, ''))}`); tutNext(); } }
 
@@ -244,7 +254,7 @@ function nextStep() {
   const t = D.tot, u = D.util;
   if (!hasHall()) return ['役場を建てよう', '平らで浸水しにくい場所が濃い緑で表示されます。2×2マスです。', 'cityhall'];
   if (D.mainComp < 0) return ['役場に道路をつなごう', '役場の2マス以内から道路を引き始めます。', 'road'];
-  if (!S.neighbors.some(n => n.conn)) return ['隣町まで道路をつなごう', '役場の近くの道路から、地図の端のラベル（東郷市など）までドラッグ。安いルートを自動で通ります。', 'road'];
+  if (!S.neighbors.some(n => n.conn)) return ['隣町まで道路をつなごう', linkHint(), 'road'];
   if (!S.zone.some(z => z === 1 || z === 2)) return ['住宅地を指定しよう', '道路から3マス以内をドラッグで囲むと、人が住み始めます。', 'z1'];
   if (S.funds < 0) return ['お金が足りません', `毎月の収支は${D.fin && D.fin.net < 0 ? '赤字' : '黒字'}です。「財政」タブで税率を少し上げるか、地方債を発行しましょう。使っていない道路や施設を撤去すると維持費も減ります。`, 'tab:fin'];
   if (u.waterShort || u.waterTight || (t.pop > 500 && !S.facs.some(f => f.t === 'well' || f.t === 'waterworks') && !S.agree.water)) return ['水を確保しよう', '井戸は地下水の多い（濃い青の）場所に。道路から2マス以内に置きます。', 'well'];
@@ -661,7 +671,7 @@ function frame(now) {
     U.last = now; tick(); R.dirty = true; renderTop();
     if (S.month % 12 === 0) save(true);
   }
-  if (S) { runEvents(); flushTips(now); if (U.tabsDirty) { U.tabsDirty = false; renderTabs(); } if (D.namesVer !== D.ver && now - (U.lastNames || 0) > 700) { U.lastNames = now; computeNames(); R.dirty = true; } if (R.dirty) draw(); if (U.ver !== D.ver && now - (U.lastPanel || 0) > 500) { U.ver = D.ver; U.lastPanel = now; renderPanel(); renderGuide(); }
+  if (S) { runEvents(); flushTips(now); if (U.tabsDirty) { U.tabsDirty = false; renderTabs(); } if (D.namesVer !== D.ver && now - (U.lastNames || 0) > 700) { U.lastNames = now; computeNames(); R.dirty = true; } if (R.dirty || R.anim) draw(); if (U.ver !== D.ver && now - (U.lastPanel || 0) > 500) { U.ver = D.ver; U.lastPanel = now; renderPanel(); renderGuide(); }
     if (now - (U.lastTut || 0) > 400) { U.lastTut = now; tutCheck(); renderTut(); } }
   requestAnimationFrame(frame);
 }
