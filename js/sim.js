@@ -263,7 +263,7 @@ function computeDemand() {
   if (ok) {
     r = clamp((t.jobs + outCap - workers) / Math.max(150, workers * 0.25), -1, 1);
     if (conn.length) r += 0.12;
-    if (S.theme === 'bed') r += 0.08;
+    if (S.theme === 'bed') r += 0.08; r += S.boost.res || 0; // 大学など、住む理由が増える誘致
     r -= (S.rates.res - 6) * 0.1 + (S.rates.prop - 1.4) * 0.22;
     D.svc = (avgCovOverPop('school') + avgCovOverPop('hospital') + avgCovOverPop('police') + avgCovOverPop('fire') + avgCovOverPop('park')) / 5; r += D.svc * 0.25; // 公共サービスが整った街には人が集まる
     r += (S.approval - 50) / 250;
@@ -271,7 +271,7 @@ function computeDemand() {
     if (D.util.waterShort) r = Math.min(r, -0.3);
   }
   // 商業：ハフモデル（最寄品 λ=3、買回品 λ=1.5）
-  const A = t.jc + 20 + (S.theme === 'trade' ? 40 : 0) + (S.boost.shop > S.month ? 60 : 0) + S.facs.filter(f => f.t === 'michinoeki' && f.conn).length * 40;
+  const A = t.jc + 20 + (S.theme === 'trade' ? 40 : 0) + (S.boost.shop > S.month ? 60 : 0) + S.facs.filter(f => f.t === 'michinoeki' && f.conn).length * 40 + (S.boost.com || 0);
   let r1 = 0, r2 = 0; for (const nb of S.neighbors) { const k = nb.conn ? 1 : 0.35; r1 += k * nb.retail / Math.pow(nb.dist, 3); r2 += k * nb.retail / Math.pow(nb.dist, 1.5); }
   const s1 = (A / 3.4) / (A / 3.4 + r1), s2 = (A / 1.84) / (A / 1.84 + r2); const share = 0.6 * s1 + 0.4 * s2;
   let inflow = 0; for (const nb of conn) inflow += nb.pop * 0.4 * (A / Math.pow(nb.dist, 1.5)) / (A / Math.pow(nb.dist, 1.5) + nb.retail / 1.84);
@@ -281,12 +281,12 @@ function computeDemand() {
   let c = ok ? clamp((reqC - t.jc) / Math.max(12, t.jc * 0.3), -1, 1) - (S.rates.corp - 6) * 0.05 : 0;
   // 業務：中心地理論の需要閾値（人口1,500人）
   const edu = pop > 0 ? avgCovOverPop('school') : 0;
-  const reqO = pop < 1500 ? 0 : (pop * 0.05 * (0.5 + 0.5 * edu) + (D.railLinks.size ? pop * 0.02 : 0) + pop * 0.03 * clamp((pop - 6000) / 14000, 0, 1)) * e;
+  const reqO = pop < 1500 ? 0 : (pop * 0.05 * (0.5 + 0.5 * edu) + (D.railLinks.size ? pop * 0.02 : 0) + pop * 0.03 * clamp((pop - 6000) / 14000, 0, 1)) * e + (S.boost.off || 0);
   let o = ok ? clamp((reqO - t.jo) / Math.max(30, t.jo * 0.3), -1, 1) - (S.rates.corp - 6) * 0.08 : 0;
   // 工業：外部市場（基盤産業）
   const years = S.month / 12;
   let mkt = (conn.length ? 250 : 0) + conn.reduce((a, n) => a + n.jobs * 0.003, 0) + (S.facs.some(f => f.t === 'port' && f.conn) ? 1800 : 0) + (D.railLinks.size ? 200 : 0);
-  mkt *= e * (1 + years * 0.03) * DF().cap; mkt += S.neighbors.filter(n => !n.conn && D.railLinks.has(n.id)).reduce((a, n) => a + n.jobs * 0.0015, 0); if (S.boost.factory) mkt += S.boost.factory;
+  mkt *= e * (1 + years * 0.03) * DF().cap; mkt += S.neighbors.filter(n => !n.conn && D.railLinks.has(n.id)).reduce((a, n) => a + n.jobs * 0.0015, 0); if (S.boost.factory) mkt += S.boost.factory; mkt += S.boost.ind || 0;
   D.mktI = mkt;
   let i = ok ? clamp((mkt - t.ji) / Math.max(30, t.ji * 0.3), -1, 1) - (S.rates.corp - 6) * 0.1 : 0;
   // 農業
@@ -350,8 +350,8 @@ function monthlyFinance() {
   const t = D.tot, e = S.econ.index, f = D.flow, u = D.util;
   const rev = {
     res: (t.pop + (t.popLow || 0) * 0.5) * 0.3 * (S.rates.res / 6) * (0.8 + 0.2 * e) * (1 - f.unempRate * 0.6),
-    prop: D.asset * (S.rates.prop / 100) / 12,
-    corp: (t.jc + t.jo + t.ji) * 0.1 * (S.rates.corp / 6) * e,
+    prop: D.asset * (S.rates.prop / 100) / 12 + (S.boost.tax || 0), /* データセンターなど大きな設備の固定資産税 */
+    corp: (t.jc + t.jo + t.ji) * 0.1 * (S.rates.corp / 6) * e * (S.boost.taxBreak > S.month ? 0.85 : 1),
     fee: Math.min(u.waterDem, u.water) * 0.01,
     power: S.facs.reduce((a, x) => a + (FDEF[x.t].power && x.conn ? FDEF[x.t].power : 0), 0),
     grant: S.grant / 12,
@@ -511,8 +511,8 @@ function neighborEvents() {
       choices: [{ t: '協力する', fx: () => { ev.forestFund = 1; oku.rel += 15; } }, { t: '断る', fx: () => { oku.rel -= 10; } }] }); }
   if (!ev.factory && y >= 4 && D.tot.emptyI >= 6 && D.dem.i > 0 && rnd() < 0.05) { ev.factory = 1;
     HOOK.event({ title: '大手メーカーの工場が進出先を検討中', body: '従業員500人規模の工場が、あなたのまちと東郷市を比べています。補助金を出せば誘致できる見込みが高まります。空いている工業地が必要です。', tip: 'tax_corp',
-      choices: [{ t: '補助金10億円を出す（成功率75%）', cost: 100000, fx: () => { S.funds -= 100000; if (rnd() < 0.75) { S.boost.factory = 500; HOOK.toast('工場の誘致に成功', '工業需要が大きく伸びます。'); } else { togo.jobs += 500; HOOK.toast('工場は東郷市に決まった', '補助金は返ってきません…'); } } },
-        { t: '補助金なしで交渉（成功率25%）', fx: () => { if (rnd() < 0.25) { S.boost.factory = 500; HOOK.toast('工場の誘致に成功', '工業需要が大きく伸びます。'); } else togo.jobs += 500; } }, { t: '見送る' }] }); }
+      choices: [{ t: '補助金10億円を出す（成功率75%）', cost: 100000, fx: () => { S.funds -= 100000; if (rnd() < 0.75) { S.boost.factory = (S.boost.factory || 0) + 500; HOOK.toast('工場の誘致に成功', '工業需要が大きく伸びます。'); } else { togo.jobs += 500; HOOK.toast('工場は東郷市に決まった', '補助金は返ってきません…'); } } },
+        { t: '補助金なしで交渉（成功率25%）', fx: () => { if (rnd() < 0.25) { S.boost.factory = (S.boost.factory || 0) + 500; HOOK.toast('工場の誘致に成功', '工業需要が大きく伸びます。'); } else togo.jobs += 500; } }, { t: '見送る' }] }); }
   if (!ev.garbage && y >= 3 && hongo.rel >= 45 && S.facs.some(f => f.t === 'garbage' && f.conn) && rnd() < 0.05) { ev.garbage = 1;
     HOOK.event({ title: '本郷村からごみ処理の受託依頼', body: '本郷村が自前の清掃工場を閉じ、ごみ処理（約3,000人分）を有償で受託してほしいと申し入れてきました。年約4億円（月330万円）の収入になりますが、処理能力を使います。', tip: 'wide',
       choices: [{ t: '受託する', fx: () => { ev.garbageDeal = 1; hongo.rel += 15; } }, { t: '断る', fx: () => { hongo.rel -= 5; } }] }); }
@@ -542,7 +542,7 @@ function tick() {
   S.econ.index = clamp(1 + 0.08 * Math.sin(S.econ.phase) + S.econ.shock, 0.7, 1.3);
   recomputeTotals(); computeDemand(); computeFields(); grow(); recomputeTotals(); computeTraffic(); monthlyFinance(); updateApproval();
   updateNeighbors(S.month % 12 === 11);
-  disasters(); terrainHazards(); policyEvents(); neighborEvents();
+  disasters(); terrainHazards(); policyEvents(); neighborEvents(); investEvents();
   S.month++;
   if (S.month % 12 === 0) { annualGrant(); const ys = S.yearStart || { pop: 0, funds: S.funds };
     for (const m of [1000, 3000, 5000, 10000, 20000, 30000, 50000, 100000]) if (ys.pop < m && D.tot.pop >= m) chron(`人口が${m.toLocaleString()}人を突破`);
@@ -587,6 +587,32 @@ function costMul(kind) { // 補助による建設費の倍率
   if (kind === 'levee') return polOn('bousai') ? 0.5 : 1;
   if (kind === 'solar') return polOn('datsutanso') ? 0.5 : 1;
   return 1;
+}
+/* ---------- 企業誘致：中盤に伸びが止まったときの「次の一手」 ---------- */
+// 人口の伸びが2年で4%未満に止まると、まちの条件に合った誘致の話が来やすくなる（伸びていても、たまに来る）
+const INVEST = [
+  { k: 'seimitsu', ok: () => D.tot.pop >= 600, title: '精密機器メーカーが新工場の候補地を探しています', body: '従業員約400人の工場です。高速道路や港への出やすさと、まとまった工業用地を重視しています。', fx: { ind: 400 }, cost: 40000, p: [0.85, 0.5], tip: 'weber', need: '工業地' },
+  { k: 'butsuryu', ok: () => S.neighbors.filter(n => n.conn).length >= 2 || S.road.some(v => v === 2), title: '物流会社が配送センターの用地を探しています', body: '2つ以上の町へ道路で出られる場所を探しています。トラックの出入りが増えますが、約300人の雇用が生まれます。', fx: { ind: 300 }, cost: 20000, p: [0.9, 0.55], tip: 'weber', need: '工業地' },
+  { k: 'satellite', ok: () => D.tot.pop >= 1500, title: 'IT企業がサテライトオフィスを開きたいと言っています', body: '都市の本社から一部の部署を移す計画です。家賃の安さと、住みやすさ（学校・公園）を見ています。', fx: { off: 250, res: 0.05 }, cost: 15000, p: [0.9, 0.6], tip: 'satellite', need: '業務地' },
+  { k: 'chain', ok: () => D.tot.pop >= 3000, title: 'スーパーマーケットのチェーンが出店先を探しています', body: '地元で買い物できる人が増え、隣町へ流れていた買い物客が戻ってきます。商店街と客を取り合う面もあります。', fx: { com: 80 }, cost: 10000, p: [0.9, 0.7], tip: 'huff', need: '商業地' },
+  { k: 'datacenter', ok: () => D.tot.pop >= 2500 && D.util && !D.util.waterTight, title: 'データセンターの建設計画が持ち込まれました', body: '雇用は少なめ（約150人）ですが、建物と設備が大きいので固定資産税がたくさん入ります。冷却に水を多く使います。', fx: { ind: 150, tax: 300 }, cost: 30000, p: [0.85, 0.5], tip: 'proptax', need: '工業地' },
+  { k: 'hq', ok: () => D.tot.pop >= 8000 && D.railLinks.size > 0, title: '大手企業が本社機能の一部を移す候補地にしています', body: '東郷市への一極集中を避けるため、鉄道で通える地方都市に本社機能を分ける計画です。約600人のオフィスです。', fx: { off: 600 }, cost: 80000, p: [0.8, 0.35], tip: 'agglomeration', need: '業務地' },
+  { k: 'univ', ok: () => D.tot.pop >= 5000, title: '大学が新しいキャンパスの誘致先を探しています', body: '学生と教職員が住み、研究所やベンチャーも集まります。用地の造成に市の負担が求められています。', fx: { res: 0.15, off: 200, com: 30 }, cost: 150000, p: [0.85, 0.3], tip: 'christaller', need: '住宅地と業務地' },
+];
+function investEvents() {
+  if (S.tut >= 0 || !hasHall() || D.tot.pop < 500 || !S.neighbors.some(n => n.conn)) return;
+  const ev = S.events; if ((ev.investNext || 0) > S.month) return;
+  const h = S.hist, past = h.length > 25 ? h[h.length - 25].pop : 0, stall = past > 0 && D.tot.pop < past * 1.04;
+  if (rnd() > (stall ? 0.09 : 0.012)) return;
+  const done = ev.invest || (ev.invest = []); const cand = INVEST.filter(o => !done.includes(o.k) && o.ok()); if (!cand.length) return;
+  const o = cand[Math.floor(rnd() * cand.length)]; done.push(o.k); ev.investNext = S.month + 18;
+  const win = (msg) => { for (const k in o.fx) S.boost[k] = (S.boost[k] || 0) + o.fx[k]; chron(`${o.title.replace(/が.*$/, '')}の誘致に成功`);
+    HOOK.toast('誘致に成功', `${msg}需要が大きく伸びます。空いている${o.need}がないと建たないので、用意しましょう。`); };
+  const lose = () => { S.neighbors[0].jobs += 300; HOOK.toast('誘致できませんでした', 'ほかの町に決まりました。次の機会を待ちましょう。'); };
+  HOOK.event({ title: o.title, body: `${o.body}${stall ? '（まちの伸びが止まっている今は、大きなチャンスです）' : ''}`, tip: o.tip,
+    choices: [{ t: `用地の整備費 ${fmtMoney(o.cost)} を出して誘致（成功率${Math.round(o.p[0] * 100)}%）`, cost: o.cost, fx: () => { S.funds -= o.cost; rnd() < o.p[0] ? win('') : lose(); } },
+      { t: `税の優遇だけで交渉（成功率${Math.round(o.p[1] * 100)}%・5年間は法人税が少し減る）`, fx: () => { if (rnd() < o.p[1]) { S.boost.taxBreak = S.month + 60; win(''); } else lose(); } },
+      { t: '見送る' }] });
 }
 function policyEvents() {
   if (S.month < 24 || D.tot.pop < 500 || S.tut >= 0 || rnd() > 0.022) return; // 人が住む前やチュートリアル中は国の政策を出さない
