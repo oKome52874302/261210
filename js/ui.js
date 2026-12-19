@@ -144,12 +144,12 @@ function updatePreview(x0, y0, x1, y1) {
     const br = pv.cells.filter(([x, y]) => T.water[y * W + x]).length; if (br && t.id !== 'levee') txt += `<br>うち橋 ${br}マス`;
     if (t.id !== 'levee' && t.id !== 'rail') { const cs = new Set(pv.cells.map(([x, y]) => y * W + x)), hit = S.neighbors.find(nb => !nb.conn && nb.stub && nb.stub.some(i => cs.has(i) || [1, -1, W, -W].some(o => cs.has(i + o)))); if (hit) txt += `<br><b style="color:#1e8e3e">✓ ${esc(hit.name)}の道路に届きます</b>`; } }
   else if (t.kind === 'rect' && t.zone) { pv = planZone(t.zone, x0, y0, x1, y1); txt = `${t.name} ${pv.n}マス：${fmtMoney(pv.cost)}`; if (pv.cells.some(([x, y, ok]) => !ok && T.slopeP[y * W + x] > 15)) txt += '<br><span class="warn">傾斜15%超のマスは指定できません</span>';
-    const fl = pv.cells.filter(([x, y, ok]) => ok && floodEff(y * W + x) > 0.4).length; if (fl) txt += `<br><span class="warn">浸水リスクの高いマスが ${fl} あります</span>`;
-    const far = pv.cells.filter(([x, y, ok]) => ok && !nearRoad(x, y, t.zone === 6 ? 5 : 3)).length; if (far) txt += `<br><span class="warn">道路から遠い ${far} マスには建物が建ちません</span>`; }
+    const fl = pv.cells.filter(([x, y, ok]) => ok && floodEff(y * W + x) > 0.4).length; if (fl) txt += `<br><span class="warn">⚠ 浸水しやすい ${fl}マス</span>`;
+    const far = pv.cells.filter(([x, y, ok]) => ok && !nearRoad(x, y, t.zone === 6 ? 5 : 3)).length; if (far) txt += `${fl ? '・' : '<br>'}<span class="warn">${fl ? '' : '⚠ '}道路から遠い ${far}マスは建たない</span>`; }
   else if (t.kind === 'bus') { pv = planBus(x0, y0, x1, y1); txt = pv.ok ? `バス路線 ${pv.path.length}マス・停留所 ${pv.stops.length}か所：開設 ${fmtMoney(pv.cost)}` : `<span class="warn">${esc(pv.why)}</span>`; }
   else if (t.kind === 'rect') { pv = planBulldoze(x0, y0, x1, y1); txt = `撤去 ${pv.n}マス：${fmtMoney(pv.cost)}`; }
-  else if (t.kind === 'place') { const c = checkFac(t.fac, x1, y1); pv = { cells: [], fac: t.fac, x: x1, y: y1, ok: c.ok }; txt = `<b>${esc(FDEF[t.fac].name)}</b>　${c.ok ? fmtMoney(c.cost) : `<span class="warn">${esc(c.why)}</span>`}`;
-    const d = FDEF[t.fac]; if (c.ok && t.fac !== 'station' && !nearRoadRect(x1, y1, d.w, d.h)) txt += '<br><span class="warn">道路から2マス以内に置かないと機能しません</span>'; }
+  else if (t.kind === 'place') { const c = checkFac(t.fac, x1, y1); pv = { cells: [], fac: t.fac, x: x1, y: y1, ok: c.ok }; txt = `<b>${esc(FDEF[t.fac].name)}</b>　${c.ok ? fmtMoney(c.cost) + (FDEF[t.fac].up > 0 ? `・維持費 年${fmtMoney(FDEF[t.fac].up * 12)}` : '') : `<span class="warn">${esc(c.why)}</span>`}`;
+    const d = FDEF[t.fac]; if (c.ok && t.fac !== 'station' && !nearRoadRect(x1, y1, d.w, d.h)) txt += t.fac === 'cityhall' ? '<br>次に、役場の横から道路を引きます' : '<br><span class="warn">⚠ 道路から2マス以内でないと動きません</span>'; }
   if (pv && pv.cost > S.funds) txt += '<br><span class="warn">資金が足りません</span>';
   R.preview = pv; R.dirty = true; setStatus(txt);
 }
@@ -172,7 +172,7 @@ function updUndo() { $('#undoBtn').disabled = !U.undo.length; }
 function setPending(t, x0, y0, x1, y1, plan) {
   U.pending = { t, x0, y0, x1, y1, plan }; U.pvKey = '';
   if (plan) { R.preview = plan; R.dirty = true; setStatus(`撤去 ${plan.n}マス：${fmtMoney(plan.cost)}${plan.what ? '（' + esc(plan.what) + '）' : ''}`); } else updatePreview(x0, y0, x1, y1);
-  const pv = R.preview, txt = $('#status').innerHTML, ok = pv && (pv.ok !== false) && (pv.n === undefined || pv.n > 0) && !(pv.cost > S.funds);
+  const pv = R.preview, txt = $('#status').innerHTML, ok = pv && (pv.ok !== false) && (pv.n === undefined || pv.n > 0) && !(pv.cost > S.funds) && !(t.zone && pv.cells && !pv.cells.some(c => c[2]));
   $('#cfmTxt').innerHTML = txt || esc(t.name); $('#cfmOk').disabled = !ok; $('#cfm').hidden = false; setStatus('');
 }
 function clearPending(quiet) { U.pending = null; $('#cfm').hidden = true; R.preview = null; U.pvKey = ''; R.dirty = true; if (!quiet) setStatus('やめました。'); }
@@ -227,7 +227,7 @@ function renderTut() {
   el.classList.toggle('mini', mini);
   if (el.dataset.k !== key) {
     el.dataset.k = key;
-    if (mini) { el.innerHTML = `<span class="tp">${S.tut + 1}/${TUT.length}</span><b>${esc(st.t)}</b><button class="ghost" id="tOpen" aria-label="説明を開く">説明</button>`; el.querySelector('#tOpen').onclick = () => { U.tutOpen = true; el.dataset.k = ''; renderTut(); }; }
+    if (mini) { el.innerHTML = `<span class="tp">${S.tut + 1}/${TUT.length}</span><b>${esc(st.t)}</b>${st.look ? '<button class="ghost" id="tLook2">つなぐ先</button>' : ''}<button class="ghost" id="tOpen" aria-label="説明を開く">説明</button>`; if (st.look) el.querySelector('#tLook2').onclick = lookLink; el.querySelector('#tOpen').onclick = () => { U.tutOpen = true; el.dataset.k = ''; renderTut(); }; }
     else el.innerHTML = `<div class="tp">${S.tut + 1} / ${TUT.length}</div><b>${esc(st.t)}</b><p>${esc(typeof st.b === 'function' ? st.b() : st.b)}</p><div class="tb">${st.look ? '<button id="tLook">つなぐ先を見る</button>' : ''}${(st.tool && U.tool === st.tool) || U.tutOpen ? '<button id="tMin">たたむ</button>' : ''}
       ${tool && U.tool !== st.tool ? `<button class="primary" id="tGo">${esc(tool.name)}を選ぶ</button>` : ''}${st.next ? `<button class="primary" id="tNext">${S.tut === TUT.length - 1 ? 'はじめる' : '次へ'}</button>` : ''}${st.skip ? '<button id="tSkip">あとでやる</button>' : ''}
       <button class="ghost" id="tEnd">チュートリアルを終える</button></div>`;
@@ -241,12 +241,18 @@ function renderTut() {
   if (tgt && !(st.tool && U.tool === st.tool)) { tgt.classList.add('tut-hl'); if (!U.tutScrolled) { U.tutScrolled = 1; tgt.scrollIntoView({ block: 'nearest', inline: 'center' }); } }
 }
 // 隣町へのつなぎ方：いちばん近い町と、オレンジの丸（短い道路の先）を案内する
+// 失業の対策：今の需要に合わせて、効く手を案内する（需要がない用途を勧めない）
+function jobAdvice() { const d = D.dem, a = [];
+  if (d.i > 0.15) a.push('工業地を増やす（需要あり）'); if (d.c > 0.15) a.push('商業地を増やす（需要あり）'); if (d.o > 0.15) a.push('業務地をつくる（需要あり・地価の高い中心部に）');
+  if (!a.length) { const un = S.neighbors.filter(n => !n.conn).length; if (un) a.push(`まだつながっていない隣町（${un}か所）へ道路を延ばす（通勤先と工業の市場が増える）`); if (!D.railLinks.size) a.push('鉄道で隣町とつなぐ'); if (!S.facs.some(f => f.t === 'port')) a.push('港があれば工業の市場が大きく広がる'); if (S.rates.corp > 6) a.push('法人税率を下げる'); }
+  return a.length ? '対策：' + a.join('／') + '。' : ''; }
 function linkHint() { const n = nearestNeighbor(); if (!n) return '地図の端から出ている短い道路の先（オレンジの丸）まで、役場からの道路をドラッグして「✅ 決定」。';
   const dir = { E: '右（東）', W: '左（西）', N: '上（北）', NE: '右上（北東）' }[n.nb.edge] || '';
   return `地図の${dir}の端、「${n.nb.name}」の札のそばに短い道路があり、その先がオレンジの丸で点滅しています。役場からの道路を、その丸までドラッグして「✅ 決定」（いちばん近いのは${n.nb.name}・約${n.d}マス）。`; }
 function lookLink() { const n = nearestNeighbor(), h = S.facs.find(f => f.t === 'cityhall'); if (!n || !h) return;
-  const w = Math.abs(n.x - h.x) + 8, hh = Math.abs(n.y - h.y) + 8, z = clamp(Math.min(R.vw / (w * TS), R.vh / (hh * TS)) * 0.8, 0.25, 1.6); centerOn((n.x + h.x) / 2, (n.y + h.y) / 2, z); U.tutOpen = false; $('#tut').dataset.k = ''; renderTut(); }
-function tutNext() { S.tut++; U.tutScrolled = 0; U.tutOpen = false; if (S.tut >= TUT.length) { S.tut = -1; try { localStorage.setItem('zk-tut', '1'); } catch (e) { } } $('#tut').dataset.k = ''; renderTut(); renderGuide(); }
+  const w = Math.abs(n.x - h.x) + 8, hh = Math.abs(n.y - h.y) + 8, z = clamp(Math.min(R.vw / (w * TS), R.vh / (hh * TS)) * 0.56, 0.25, 1.6); centerOn((n.x + h.x) / 2, (n.y + h.y) / 2 - 24 / (z * TS), z); /* 上のガイドとボタンに隠れないよう少し下げる */ U.tutOpen = false; $('#tut').dataset.k = ''; renderTut(); }
+function tutNext() { S.tut++; U.tutScrolled = 0; U.tutOpen = false; if (S.tut >= TUT.length) { S.tut = -1; try { localStorage.setItem('zk-tut', '1'); } catch (e) { } } $('#tut').dataset.k = ''; renderTut(); renderGuide();
+  if (tutOn() && TUT[S.tut].look) setTimeout(lookLink, 400); } // ③に入ったら、役場とつなぐ先が1画面に入るよう自動で地図を動かす
 function tutCheck() { if (!tutOn()) return; const st = TUT[S.tut]; if (st.done && st.done()) { setStatus(`<b>できました！</b>　${esc(st.t.replace(/^[①-⑨]\s*/, ''))}`); tutNext(); } }
 
 /* ---------- 次にやること ---------- */
@@ -266,6 +272,7 @@ function nextStep() {
   if (D.dem.r > 0.3 && t.empty < 10) return ['住宅地を広げよう', '住宅の需要が高いのに空き区画がありません。', 'z1'];
   if (D.dem.c > 0.3 && !S.zone.some((z, i) => z === 3 && !S.lvl[i])) return ['商業地を広げよう', '商業の需要が高まっています。', 'z3'];
   if (D.dem.i > 0.3 && !S.zone.some((z, i) => z === 5 && !S.lvl[i])) return ['工業地を広げよう', '工業の需要が高まっています。出口に近い場所へ。', 'z5'];
+  if (D.dem.o > 0.3 && !S.zone.some((z, i) => z === 4 && !S.lvl[i])) return ['業務地をつくろう', '会社の需要があります。役場や駅の近く、地価の高い中心部に「業務」を指定すると、オフィスが建って雇用が増えます。', 'z4'];
   const m = myMissions().find(m => !S.missions[m.id]); return m ? ['つぎの目標', m.t, 'tab:ms'] : null;
 }
 function renderGuide() {
@@ -319,7 +326,7 @@ function warnings() {
   if (u.wasteShort) w.push(['ごみが処理しきれません', '清掃工場を建てるか、潮見市と広域ごみ処理の協定を。地価と支持率が下がります。']);
   const un = S.facs.filter(f => !f.conn || (f.t === 'station' && !f.active)); if (un.length) w.push([`機能していない施設が ${un.length} か所`, '地図で点線の枠の施設です。主要な道路網から2マス以内に道路が必要です（駅は線路で他の駅か隣町に通じていること）。']);
   if (D.flow.unempRate > 0.08 && t.pop > 200) { const f = D.flow, room = Math.max(0, f.outCap - f.outCommute);
-    w.push([`失業率 ${pct(f.unempRate)}`, `働く人 ${fmtN(f.workers)}人のうち、市内で ${fmtN(f.localFilled)}人・隣町へ通勤 ${fmtN(f.outCommute)}人・仕事なし ${fmtN(f.unemployed)}人。${room < 1 ? '隣町の受け入れはいっぱいです。' : ''}市内に工業・商業・業務地をつくるか、鉄道や幹線道路で隣町とつなぐと通勤できる人が増えます（鉄道は1.6倍）。住宅だけ増やすと失業が増えます。`]); }
+    w.push([`失業率 ${pct(f.unempRate)}`, `働く人 ${fmtN(f.workers)}人のうち、市内で ${fmtN(f.localFilled)}人・隣町へ通勤 ${fmtN(f.outCommute)}人・仕事なし ${fmtN(f.unemployed)}人。${room < 1 ? '隣町の受け入れはいっぱいです。' : ''}${jobAdvice()}`]); }
   if (S.approval < 35 && D.apParts) { const neg = D.apParts.filter(x => x[1] < -0.5).sort((a, b) => a[1] - b[1]).slice(0, 3); if (neg.length) w.push(['支持率が下がっています', `主な原因：${neg.map(([k, v]) => `${k}（${Math.round(v)}）`).join('、')}。支持率20%未満が1年続くとリコールです。`]); }
   if (S.funds < 0) w.push(['資金不足', '一時借入金に月0.2%の利子がかかっています。起債・増税・支出の見直しを。']);
   { const c = {}; for (let i = 0; i < N; i++) { const z = S.zone[i]; if (!z || S.lvl[i] || D.dem[zKey(z)] < 0.3) continue; const r = whyNot(i); if (r && r !== '需要がない' && r !== '役場がない') { const k = ZDEF[z].short + '：' + r; c[k] = (c[k] || 0) + 1; } }

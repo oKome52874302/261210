@@ -440,6 +440,7 @@ function updateNeighbors(yearly) {
 
 /* ---------- 災害・イベント ---------- */
 function disasters() {
+  if (S.tut >= 0) return; // チュートリアル中は災害を起こさない
   const m = S.month % 12 + 1;
   if (m >= 6 && m <= 10 && rnd() < 0.055 * DF().dis) {
     let dmg = 0, n = 0;
@@ -461,7 +462,7 @@ function disasters() {
 }
 /* ---------- 地形ならではの、まれな出来事：津波・漂着ごみ（海）、土砂崩れ（山） ---------- */
 function terrainHazards() {
-  if (S.month < 12 || !hasHall()) return; const ev = S.events, dis = DF().dis, y = S.month / 12;
+  if (S.month < 12 || !hasHall() || S.tut >= 0) return; const ev = S.events, dis = DF().dis, y = S.month / 12;
   let sea = 0; for (let i = 0; i < N; i += 7) if (T.water[i] === 2) sea += 7;
   if (sea > 200) {
     // 津波：とてもまれ。海から3マス以内・標高5m未満の建物が被害。堤防がそばにあれば防げる
@@ -588,7 +589,7 @@ function costMul(kind) { // 補助による建設費の倍率
   return 1;
 }
 function policyEvents() {
-  if (S.month < 24 || rnd() > 0.022) return;
+  if (S.month < 24 || D.tot.pop < 500 || S.tut >= 0 || rnd() > 0.022) return; // 人が住む前やチュートリアル中は国の政策を出さない
   const grow = S.hist.length > 13 && D.tot.pop > S.hist[S.hist.length - 13].pop;
   const cand = Object.keys(POLICIES).filter(k => !polOn(k) && (k !== 'sousei' || grow) && (k !== 'noten' || S.zone.some(z => z === 6)) && (k !== 'datsutanso' || D.tot.pop > 1000));
   if (!cand.length) return; const k = cand[(rnd() * cand.length) | 0], p = POLICIES[k];

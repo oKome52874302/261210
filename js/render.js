@@ -274,7 +274,7 @@ function draw() {
   for (const nb of S.neighbors) {
     if (!nb.stub) continue; const sx = (nb.ex * TS + TS / 2 - cam.x) * cam.z, sy = (nb.ey * TS + TS / 2 - cam.y) * cam.z;
     const txt = `${nb.name}  ${nb.dist}km`; g.font = '700 13px "BIZ UDPGothic",sans-serif'; const tw = g.measureText(txt).width + 26;
-    let bx = sx - tw / 2, by = sy - 13; if (nb.dx === -1) { bx = sx - tw - 4; by = sy - 42; } if (nb.dx === 1) { bx = sx + 4; by = sy - 42; } if (nb.dy === 1) { bx = sx + 14; by = sy + 6; } // 札は道路の入口をふさがないよう、すぐ横に
+    let bx = sx - tw / 2, by = sy - 13; if (nb.dx === -1) { bx = sx - tw - 4; by = sy - 42; } if (nb.dx === 1) { bx = sx + 4; by = sy - 42; } if (nb.dy === 1) { bx = sx - tw - 14; by = sy - 12; } // 札は道路の入口をふさがないよう、すぐ横に
     bx = clamp(bx, 6, R.vw - tw - 6); by = clamp(by, 6, R.vh - 32);
     g.fillStyle = p.labelBg; g.strokeStyle = nb.conn ? '#3a9d4a' : (R.dark ? '#6b7a80' : '#9aa5aa'); g.lineWidth = 1.5;
     g.beginPath(); g.roundRect(bx, by, tw, 26, 6); g.fill(); g.stroke();
@@ -405,7 +405,7 @@ function drawLinkTargets(g, cam) {
     g.strokeStyle = `rgba(255,109,0,${(1 - t) * (main ? 0.9 : 0.6)})`; g.lineWidth = 3; g.beginPath(); g.arc(sx, sy, 8 + t * (main ? 16 : 10), 0, 7); g.stroke();
     g.fillStyle = '#ff6d00'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, main ? 7 : 5, 0, 7); g.fill(); g.stroke();
     if (main) { const txt = 'ここまで道路を引く', tw = (g.font = '700 13px "BIZ UDPGothic",sans-serif', g.measureText(txt).width + 16); let bx = sx - tw / 2, by = sy + 16;
-      if (nb.dy === 1) { bx = sx + 16; by = sy - 13; } else by = sy + 18; // 札（町の名前）と重ならないよう、東西の端なら下、北の端なら右に
+      by = sy + 18; // 丸のすぐ下に（町の名前の札は丸の横に出す）
       bx = clamp(bx, 6, R.vw - tw - 6); by = clamp(by, 6, R.vh - 32);
       g.fillStyle = '#ff6d00'; g.beginPath(); g.roundRect(bx, by, tw, 26, 13); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(txt, bx + 8, by + 14); } }
   return !still;
