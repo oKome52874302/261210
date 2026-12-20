@@ -263,6 +263,8 @@ function nextStep() {
   if (!S.neighbors.some(n => n.conn)) return ['隣町まで道路をつなごう', linkHint(), 'road'];
   if (!S.zone.some(z => z === 1 || z === 2)) return ['住宅地を指定しよう', '道路から3マス以内をドラッグで囲むと、人が住み始めます。', 'z1'];
   if (S.funds < 0) return ['お金が足りません', `毎月の収支は${D.fin && D.fin.net < 0 ? '赤字' : '黒字'}です。「財政」タブで税率を少し上げるか、地方債を発行しましょう。使っていない道路や施設を撤去すると維持費も減ります。`, 'tab:fin'];
+  const rq = typeof reqNow === 'function' && reqNow();
+  if (rq && !u.waterShort && S.funds >= 0) return [`依頼 ${rq.n}/${rq.of}：${rq.R.t}`, `あと${leftText(rq.left)}・いま：${rq.R.p()}　${rq.R.from}から「${rq.R.b}」`, rq.R.tool];
   if (u.waterShort || u.waterTight || (t.pop > 500 && !S.facs.some(f => f.t === 'well' || f.t === 'waterworks') && !S.agree.water)) return ['水を確保しよう', '井戸は地下水の多い（濃い青の）場所に。道路から2マス以内に置きます。', 'well'];
   if (t.pop > 300 && !S.zone.some(z => z === 3)) return ['商業地をつくろう', '住宅の近くに商業地を。地元で買い物できると地元購買率が上がります。', 'z3'];
   if (t.pop > 400 && !S.zone.some(z => z === 5 || z === 6)) return ['働く場所をつくろう', '工業地は隣町への道路の近くが有利。農地は川沿いの肥沃な土地に。', 'z5'];
@@ -444,10 +446,13 @@ function panelMissions() {
   const done = myMissions().filter(m => S.missions[m.id]).length; const sc = score();
   return `<h3>総合点</h3><div class="stat" style="margin-bottom:8px"><b class="num" style="font-size:28px">${fmtN(sc.total)}点</b><small>人口 ${fmtN(sc.parts.pop)}＋雇用×0.5 ${fmtN(sc.parts.jobs)}＋支持率（直近12か月平均）×50 ${fmtN(sc.parts.ap)}＋目標×1,000 ${fmtN(sc.parts.ms)}＋（資金−地方債）÷200 ${fmtN(sc.parts.money)}${sc.parts.recall ? `　リコール ${fmtN(sc.parts.recall)}` : ''}</small><small>地形番号 ${S.seed}・${esc(DF().name)}（同じ番号・難易度で友達と勝負できます）</small></div>
   <div class="row"><button id="copyRes" class="primary">結果をコピー</button></div><pre id="resTxt" hidden style="white-space:pre-wrap;font-size:13px;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px"></pre>
-  <h3>目標 ${done} ／ ${myMissions().length}</h3><ul class="ms">${myMissions().map(m => { const d = S.missions[m.id]; return `<li class="${d ? 'done' : ''}"><span class="ck">${d ? '✓' : ''}</span><span>${esc(m.t)}</span><small>${d ? `${yearOf(d - 1)}年` : m.r ? '補助 ' + fmtMoney(m.r) : ''}</small></li>`; }).join('')}</ul>
+  ${S.req ? panelReqs() : ''}<h3>目標 ${done} ／ ${myMissions().length}</h3><ul class="ms">${myMissions().map(m => { const d = S.missions[m.id]; return `<li class="${d ? 'done' : ''}"><span class="ck">${d ? '✓' : ''}</span><span>${esc(m.t)}</span><small>${d ? `${yearOf(d - 1)}年` : m.r ? '補助 ' + fmtMoney(m.r) : ''}</small></li>`; }).join('')}</ul>
   <h3>まちの年表</h3>${(S.chron || []).length ? `<ol class="chron">${S.chron.slice().reverse().map(c => `<li><span class="num">${yearOf(c.m)}年${c.m % 12 + 1}月</span>${esc(chronText(c))}</li>`).join('')}</ol>` : '<p class="locked">まだ出来事がありません。</p>'}
   <h3>遊び方のヒント</h3><ol class="help"><li>標高・浸水リスク表示で、平らで水につかりにくい場所を探して役場を建てる。</li><li>役場から地図の端の隣町まで道路をつなぐ。東郷市は大きな通勤先。</li><li>道路沿い（3マス以内）に住宅地を指定。水が足りなければ井戸を。</li><li>人が増えたら商業・工業・学校。需要メーターを見ながら。</li><li>財政タブと近隣タブで、税・借金・広域連携を調整。</li></ol>`;
 }
+function panelReqs() { const q = S.req;
+  return `<h3>依頼 ${q.done.length} 達成 ／ ${q.list.length}件</h3><ul class="ms">${q.list.map((k, i) => { const R0 = REQS[k], d = q.done.includes(k), f = q.failed.includes(k), now = i === q.i;
+    return `<li class="${d ? 'done' : ''}"><span class="ck">${d ? '✓' : f ? '×' : now ? '▶' : ''}</span><span>${esc(R0.t)}</span><small>${d ? '達成' : f ? '期限切れ' : now ? `あと${leftText(R0.m - (S.month - q.start))}・${esc(R0.p())}` : `${esc(R0.from)}・期限${R0.m / 12}年`}</small></li>`; }).join('')}</ul>`; }
 function panelTips() {
   const ids = Object.keys(TIPS), got = ids.filter(k => S.tips[k] !== undefined);
   const cats = [...new Set(ids.map(k => TIPS[k].cat))];
@@ -490,16 +495,25 @@ function drawPreview0(cv, seed) {
 }
 // 新しい街：①どんな土地？ ②どんな街にしたい？ のアンケートのあと、名前・難易度を決める
 function newGameDialog(pre) {
-  const st = Object.assign({ type: null, theme: null }, pre || {}), n0 = (Math.random() * 1e6) | 0;
+  const st = Object.assign({ mode: null, type: null, theme: null }, pre || {}), n0 = (Math.random() * 1e6) | 0;
   const back = S ? '<button data-close>キャンセル</button>' : '<button id="ngBack">タイトルにもどる</button>';
   const bindBack = el => { const bk = el.querySelector('#ngBack'); if (bk) bk.onclick = () => { closeModal(); titleScreen(); }; };
+  if (st.mode === null) { // ⓪ 遊び方
+    modal(`<h2>どう遊ぶ？</h2><div class="qlist">
+      <button class="qcard qrow" data-md="zero"><b>ゼロからつくる</b><small>何もない土地に役場を建て、道路を引くところから。地形とテーマを選べます。</small></button>
+      <button class="qcard qrow" data-md="legacy"><b>街を引き継ぐ</b><small>課題を抱えた街の首長になって、住民や県からの依頼を期限内にこなします。街は毎回ちがいます。</small></button></div>
+      <div class="choices">${back}</div>`, el => {
+      el.querySelectorAll('[data-md]').forEach(bn => bn.onclick = () => { closeModal(); newGameDialog({ mode: bn.dataset.md }); }); bindBack(el); }); return;
+  }
+  if (st.mode === 'legacy') return legacyDialog(n0, back, bindBack);
   if (st.type === null) { // ① 土地
     modal(`<p class="cat">質問 1 ／ 2</p><h2>どんな土地に街をつくる？</h2><p>地形によって、得意なことと苦手なことが変わります。</p>
       <div class="qgrid">${TTYPES.map((t, k) => `<button class="qcard" data-ty="${k}"><canvas data-pv="${k}"></canvas><b>${esc(t.n)}</b><small>${esc(t.d)}</small></button>`).join('')}
       <button class="qcard qany" data-ty="-1"><span class="qbig">？</span><b>おまかせ</b><small>どれかをランダムに選びます。</small></button></div>
-      <div class="choices">${back}</div>`, el => {
+      <div class="choices"><button id="qPrev0">ひとつ前へ</button>${back}</div>`, el => {
+      el.querySelector('#qPrev0').onclick = () => { closeModal(); newGameDialog(); };
       el.querySelectorAll('canvas[data-pv]').forEach(cv => drawPreview(cv, +cv.dataset.pv * 1e6 + n0));
-      el.querySelectorAll('[data-ty]').forEach(bn => bn.onclick = () => { let k = +bn.dataset.ty; if (k < 0) k = (Math.random() * TTYPES.length) | 0; closeModal(); newGameDialog({ type: k, n: n0 }); });
+      el.querySelectorAll('[data-ty]').forEach(bn => bn.onclick = () => { let k = +bn.dataset.ty; if (k < 0) k = (Math.random() * TTYPES.length) | 0; closeModal(); newGameDialog({ mode: 'zero', type: k, n: n0 }); });
       bindBack(el);
     }); return;
   }
@@ -508,7 +522,7 @@ function newGameDialog(pre) {
       <div class="qlist">${THEMES.map(t => `<button class="qcard qrow" data-th="${t.k}"><b>${esc(t.n)}</b><small>${esc(t.d)}</small></button>`).join('')}</div>
       <div class="choices"><button id="qPrev">ひとつ前へ</button>${back}</div>`, el => {
       el.querySelectorAll('[data-th]').forEach(bn => bn.onclick = () => { closeModal(); newGameDialog({ ...st, theme: bn.dataset.th }); });
-      el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog(); }; bindBack(el);
+      el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog({ mode: 'zero' }); }; bindBack(el);
     }); return;
   }
   const TT = TTYPES[st.type], TH = THEMES.find(t => t.k === st.theme), seed0 = st.type * 1e6 + (st.n ?? n0);
@@ -526,9 +540,40 @@ function newGameDialog(pre) {
     const si = el.querySelector('#seedIn'), sum = el.querySelector('.qsum span');
     el.querySelector('#reroll').onclick = () => { seed = Math.floor(seed / 1e6) * 1e6 + ((Math.random() * 1e6) | 0); si.value = seed; drawPreview(pv, seed); };
     si.oninput = () => { const v = parseInt(si.value.replace(/[^0-9]/g, ''), 10); if (v >= 0 && v < 1e9) { seed = v; drawPreview(pv, seed); sum.textContent = ttypeOf(seed).n; } };
-    el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog({ type: st.type, n: st.n }); }; bindBack(el);
+    el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog({ mode: 'zero', type: st.type, n: st.n }); }; bindBack(el);
     el.querySelector('#go').onclick = () => { $('#title').hidden = true; const nm = el.querySelector('#nm').value.trim() || 'あさひ町'; const df = el.querySelector('input[name=df]:checked').value, tu = el.querySelector('#tutChk').checked; closeModal(); startNew(seed, nm, df, tu, st.theme); };
   });
+}
+// 「街を引き継ぐ」の設定：地図番号と難易度だけ。街の型は番号から決まる
+function legacyDialog(n0, back, bindBack) {
+  const seed0 = ((Math.random() * TTYPES.length) | 0) * 1e6 + n0;
+  modal(`<h2>街を引き継ぐ</h2><p>あなたは、課題を抱えた街の新しい首長です。住民・商工会・県から届く依頼を、期限までにこなしてください。どんな街かは、引き継いでからのお楽しみです。</p>
+    <canvas id="preview"></canvas>
+    <div class="row" style="margin-top:8px;align-items:end"><button id="reroll">別の街にする</button><div class="field" style="margin:0;flex:1"><label for="seedIn">地図番号（友達と同じ番号なら同じ街）</label><input id="seedIn" inputmode="numeric" value="${seed0}"></div></div>
+    <div class="field"><label for="nm">まちの名前</label><input id="nm" value="あさひ町" maxlength="16"></div>
+    <div class="field"><label>難易度</label><div class="seg">
+      <label><input type="radio" name="df" value="easy" checked>かんたん<br><small>資金40億円・災害少なめ・ゲームオーバーなし</small></label>
+      <label><input type="radio" name="df" value="normal">ふつう<br><small>資金20億円</small></label>
+      <label><input type="radio" name="df" value="hard">むずかしい<br><small>資金8億円・災害多め</small></label></div></div>
+    <div class="choices"><button class="primary" id="go">この街を引き継ぐ</button><button id="qPrev">ひとつ前へ</button>${back}</div>`, el => {
+    let seed = seed0; const pv = el.querySelector('#preview'); drawPreview(pv, seed); const si = el.querySelector('#seedIn');
+    el.querySelector('#reroll').onclick = () => { seed = ((Math.random() * TTYPES.length) | 0) * 1e6 + ((Math.random() * 1e6) | 0); si.value = seed; drawPreview(pv, seed); };
+    si.oninput = () => { const v = parseInt(si.value.replace(/[^0-9]/g, ''), 10); if (v >= 0 && v < 1e9) { seed = v; drawPreview(pv, seed); } };
+    el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog(); }; bindBack(el);
+    el.querySelector('#go').onclick = () => { const nm = el.querySelector('#nm').value.trim() || 'あさひ町', df = el.querySelector('input[name=df]:checked').value; closeModal(); startLegacy(seed, nm, df); };
+  });
+}
+function startLegacy(seed, name, diff) {
+  modal('<h2>街を用意しています…</h2><p>道路と家を並べています。</p>', () => { });
+  setTimeout(() => { const L = genLegacy(seed, name, diff); closeModal(); $('#title').hidden = true;
+    U.undo = []; updUndo(); U.guideOff = false; afterLoad(); centerOnHall(); setSpeed(0); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = ''; setTool('inspect');
+    const q = S.req, R0 = REQS[q.list[0]];
+    modal(`<p class="cat">${esc(L.n)}</p><h2>${esc(S.name)}の首長になりました</h2><p>${esc(L.d)}</p>
+      <div class="stats" style="margin:8px 0"><div class="stat"><span>人口</span><b class="num">${fmtN(D.tot.pop)}人</b></div><div class="stat"><span>資金</span><b class="num">${fmtMoney(S.funds)}</b></div><div class="stat"><span>失業率</span><b class="num">${pct(D.flow.unempRate)}</b></div></div>
+      <h3>届いている依頼（${q.list.length}件・順番に届きます）</h3><ul class="ms">${q.list.map((k, i) => `<li><span class="ck">${i ? i + 1 : '▶'}</span><span>${esc(REQS[k].t)}</span><small>${esc(REQS[k].from)}・期限${REQS[k].m / 12}年</small></li>`).join('')}</ul>
+      <p><b>最初の依頼：${esc(R0.t)}</b><br>${esc(R0.from)}から「${esc(R0.b)}」</p><p class="locked">達成すると補助金と支持率がもらえます。期限が切れると支持率が下がり、次の依頼に移ります。▶ で時間が進みます。</p>
+      <div class="choices"><button class="primary" data-close>はじめる</button></div>`, el => { el.querySelector('[data-close]').addEventListener('click', () => { setSpeed(1); landHint(); }); });
+  }, 60);
 }
 function landHint() { if (!isPortraitPhone()) return; try { if (sessionStorage.getItem('zk-land')) return; sessionStorage.setItem('zk-land', 1); } catch (e) { } toast('横画面がおすすめです', 'スマホを横にすると、地図を広く見ながら遊べます。'); }
 function startNew(seed, name, diff, tut, theme) {

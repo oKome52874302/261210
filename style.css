@@ -386,3 +386,5 @@ body:has(#cfm:not([hidden])) #toasts{display:none}
 @media (max-width:900px) and (orientation:portrait){#routeBtn{top:64px;bottom:auto;right:auto;left:8px}}
 #tut.mini #tLook2{white-space:nowrap}
 body:has(#toasts .toast) #tipChip{display:none}
+#guide>div b{flex-shrink:0}
+#guide>div span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

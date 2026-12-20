@@ -338,7 +338,7 @@ function grow() {
     if (l < tgt && dem > 0.02) { if (rnd() < (0.05 + 0.3 * dem) * (S.month < 36 ? 0.5 : 1) * (u.waterTight && z <= 5 ? 0.5 : 1)) { if (!S.lvl[i]) { S.born[i] = S.month || 1; ensureTown(i); } S.lvl[i]++; S.cleared[i] = 1; built++; } }
     else if (l > tgt) { if (rnd() < 0.06) S.lvl[i]--; }
     else if (l > 0 && dem < -0.35) { if (rnd() < 0.04 * -dem) S.lvl[i]--; }
-    if (l > 0 && u.waterShort && z <= 5 && rnd() < 0.02 * (1 - u.waterRatio)) S.lvl[i]--;
+    if (S.lvl[i] > 0 && u.waterShort && z <= 5 && rnd() < 0.02 * (1 - u.waterRatio)) S.lvl[i]--;
   }
   return built;
 }
@@ -496,6 +496,7 @@ function terrainHazards() {
   }
 }
 function neighborEvents() {
+  if (S.gen) return;
   const y = S.month / 12, pop = D.tot.pop, ev = S.events, togo = S.neighbors[0], shiomi = S.neighbors[1], oku = S.neighbors[2], hongo = S.neighbors[3];
   if (!ev.mall && y >= 3 && togo.conn && pop > 1500 && rnd() < 0.04) { ev.mall = 1; togo.retail = Math.round(togo.retail * 1.35);
     HOOK.event({ title: '東郷市に大型ショッピングモールが開業', body: '東郷市の郊外、幹線道路沿いに延床面積10万㎡級のモールが開業しました。買回品の客が流れ、地元購買率が下がりそうです。', tip: 'mall',
@@ -549,7 +550,7 @@ function tick() {
     HOOK.year && HOOK.year(yearOf(S.month - 1), D.tot.pop - ys.pop, S.funds - ys.funds); S.yearStart = { pop: D.tot.pop, funds: S.funds }; }
   if (S.month === 1) annualGrant();
   if (D.util.wasteSoon && !S.events.warnGomi) { S.events.warnGomi = 1; HOOK.toast('もうすぐごみが処理しきれなくなります', '人口2,000人を超えると、ごみ処理が足りないと支持率と地価が下がります。清掃工場か、潮見市との広域ごみ処理の協定を準備しましょう。'); }
-  checkMissions(); tipTriggers();
+  checkMissions(); tipTriggers(); if (typeof legacyTick === 'function') legacyTick();
   S.hist.push({ m: S.month, pop: D.tot.pop, net: Math.round(D.fin.net), funds: Math.round(S.funds), jobs: D.tot.jobs }); if (S.hist.length > 600) S.hist.shift();
   if (S.approval < 20 && D.tot.pop > 500) { S.lowAp++; if (S.lowAp === 6) HOOK.tip('recall'); if (S.lowAp >= 12) { S.lowAp = 0; S.recalls = (S.recalls || 0) + 1; S.approval = 45; chron('リコールが成立し、首長が交代');
     const msg = `支持率20%未満が1年続き、住民投票で解職が決まりました。新しい首長のもとで支持率は45%から再スタートしますが、${S.diff === 'easy' ? '「かんたん」なので総合点は減りません' : `総合点から${fmtN0(RECALL_PENALTY)}点が引かれます`}（${S.recalls}回目）。`;
@@ -833,7 +834,7 @@ const RECALL_PENALTY = 3000; const fmtN0 = v => Math.round(v).toLocaleString();
 function apAvg() { const h = S.apHist || []; return h.length ? h.reduce((a, b) => a + b, 0) / h.length : S.approval; }
 function score() { const t = D.tot; const ms = myMissions().filter(m => S.missions[m.id]).length;
   // 資金は「資金−地方債残高」で数える（借金して貯めても点は増えない）
-  const parts = { pop: t.pop, jobs: Math.round(t.jobs * 0.5), ap: Math.round(apAvg() * 50), ms: ms * 1000, money: Math.round(Math.max(0, S.funds - debtTotal()) / 200), recall: S.diff === 'easy' ? 0 : -(S.recalls || 0) * RECALL_PENALTY };
+  const parts = { pop: t.pop, jobs: Math.round(t.jobs * 0.5), ap: Math.round(apAvg() * 50), ms: ms * 1000, money: Math.round(Math.max(0, S.funds - debtTotal()) / 200), recall: S.diff === 'easy' ? 0 : -(S.recalls || 0) * RECALL_PENALTY, req: S.req ? S.req.done.length * 2000 : 0 };
   return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts, ms }; }
 function fmtMoney(v) { const s = v < 0 ? '−' : ''; v = Math.abs(v); if (v >= 10000) return s + (v / 10000).toFixed(v >= 100000 ? 0 : 1) + '億円'; return s + Math.round(v).toLocaleString() + '万円'; }
 if (typeof module !== 'undefined') module.exports = {};
