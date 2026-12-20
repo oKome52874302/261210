@@ -257,6 +257,7 @@ function draw() {
   if (at && !WEB() && D.signals && cam.z >= 0.8) { // 信号：交差点の角に置く小さな丸（道路地図の信号記号）
     for (const i of D.signals) { const x = i % W, y = (i / W) | 0; if (x < x0 || x > x1 || y < y0 || y > y1) continue; const sx = x * TS + TS - 1.5, sy = y * TS + 1.5;
       g.fillStyle = R.dark ? '#e8eef0' : '#26292b'; g.beginPath(); g.arc(sx, sy, 3.2, 0, 7); g.fill(); g.fillStyle = R.dark ? '#26292b' : '#fff'; g.beginPath(); g.arc(sx, sy, 1.3, 0, 7); g.fill(); } }
+  drawTrains(g);
   // オーバーレイ
   if (R.ov !== 'none') drawOverlay(g);
   // 選択・ホバー・プレビュー
@@ -286,6 +287,10 @@ function draw() {
 }
 const OVS = {
   none: { n: 'なし' },
+  hazard: { n: 'ハザードマップ', col: hazardCol, leg: [['#f7f5a9', '浸水 0.5m未満'], ['#ffb7b7', '浸水 0.5〜3m'], ['#ff9191', '浸水 3〜5m'], ['#f285c9', '浸水 5m以上'], ['#7ec8ff', '津波'], ['#ffd600', '土砂災害警戒'], ['#e0302b', '土砂災害特別警戒']] },
+  dots: { n: '人口ドット', draw: g => drawDots(g, 'pop'), leg: [['#1f5fbf', '● 1つ＝10人']] },
+  jobdots: { n: '働く場所ドット', draw: g => drawDots(g, 'jobs'), leg: [['#d2462e', '● 1つ＝10人']] },
+  zoning: { n: '用途地域図', col: i => { const z = S.zone[i]; if (!z) return null; const c = ZCOL[z]; return [...hex2rgb(c), S.lvl[i] ? 0.85 : 0.45]; }, leg: [['#3aa655', '低層住宅'], ['#c4d63a', '中高層住宅'], ['#f07aa6', '商業'], ['#e2503b', '業務'], ['#7fb6e6', '工業'], ['#d9cf9a', '農地']] },
   site: { n: '役場の適地', f: i => T.water[i] ? -1 : clamp(1 - T.slopeP[i] / 8, 0, 1) * (1 - floodEff(i)) * (T.dRiver[i] < 18 ? 1 : 0.6) * (T.forest[i] && !S.cleared[i] ? 0.75 : 1), ramp: ['#ffffff00', '#e2f0c8', '#8cc66a', '#2f7a2a'], lo: () => '不向き', hi: () => '平らで水害に強い' },
   lv: { n: '地価', f: i => T.water[i] ? -1 : clamp(D.lv[i] / 1.1, 0, 1), ramp: ['#fff6d5', '#f7b267', '#e8618c', '#7a1f6b'], lo: () => '1万円/㎡', hi: () => '25万円/㎡+' },
   flood: { n: '浸水リスク', f: i => T.water[i] ? -1 : floodEff(i), ramp: ['#ffffff00', '#9bd0ee', '#2f7fd0', '#173f8a'], lo: () => '低', hi: () => '高（3m以上）' },
@@ -303,6 +308,61 @@ const OVS = {
   park: { n: '公園', f: i => T.water[i] ? -1 : D.cov.park[i], ramp: ['#ffffff00', '#dff0cf', '#86c46a', '#2f7a2a'], lo: () => '範囲外', hi: () => '近い' },
   station: { n: '駅勢圏', f: i => T.water[i] ? -1 : D.cov.station[i], ramp: ['#ffffff00', '#ead8f0', '#b07ad0', '#6a2a8a'], lo: () => '範囲外', hi: () => '駅前' },
 };
+const ZCOL = { 1: '#3aa655', 2: '#c4d63a', 3: '#f07aa6', 4: '#e2503b', 5: '#7fb6e6', 6: '#d9cf9a' };
+// ハザードマップ：土砂（急斜面）＞浸水の深さ（4段階）＞津波（海沿いの低い土地）
+function hazardCol(i) { if (T.water[i]) return null; const sl = T.slopeP[i];
+  if (sl >= 35) return [224, 48, 43, 0.7]; if (sl >= 25) return [255, 214, 0, 0.65];
+  const f = floodEff(i); if (f > 0.75) return [242, 133, 201, 0.75]; if (f > 0.6) return [255, 145, 145, 0.72]; if (f > 0.45) return [255, 183, 183, 0.72]; if (f > 0.3) return [247, 245, 169, 0.8];
+  if (T.elev[i] < 5 && T.dSea[i] <= 4) return [126, 200, 255, 0.6]; return null; }
+// ドットマップ：1つ＝10人。点の位置はマスごとに決まっている（毎回同じ）
+/* ---------- 列車：路線の色の3両編成が線路を往復し、駅で少し止まる ---------- */
+const TRAIN_V = 3.2, TRAIN_DWELL = 1.1;
+function trainTimeline(L) {
+  if (L._tl && L._tl.n === L.path.length && L._tl.k === L.stations.length) return L._tl;
+  const P = L.path, n = P.length, stIdx = new Set(); const pos = new Map(P.map((t, k) => [t, k]));
+  for (const f of L.stations) { const k = pos.get(f.y * W + f.x); if (k !== undefined) stIdx.add(k); }
+  const seg = []; let t = 0; const push = (a, b, d) => { seg.push({ t0: t, t1: t + d, a, b }); t += d; };
+  const run = (from, to) => { const dir = to > from ? 1 : -1; let last = from;
+    for (let k = from; k !== to + dir; k += dir) { if (stIdx.has(k) || k === to) { if (k !== last) push(last, k, Math.abs(k - last) / TRAIN_V); push(k, k, TRAIN_DWELL); last = k; } } };
+  if (n > 1) { run(0, n - 1); run(n - 1, 0); }
+  return (L._tl = { n, k: L.stations.length, seg, T: t || 1 });
+}
+function trainAt(tl, t) {
+  t = ((t % tl.T) + tl.T) % tl.T; let lo = 0, hi = tl.seg.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (tl.seg[m].t1 < t) lo = m + 1; else hi = m; }
+  const s = tl.seg[lo]; if (!s) return { p: 0, dir: 1 }; const f = s.t1 > s.t0 ? (t - s.t0) / (s.t1 - s.t0) : 0;
+  return { p: s.a + (s.b - s.a) * f, dir: s.b >= s.a ? 1 : -1 };
+}
+function pathXY(P, p) { p = clamp(p, 0, P.length - 1); const k = Math.floor(p), f = p - k, a = P[k], b = P[Math.min(P.length - 1, k + 1)];
+  return [((a % W) + ((b % W) - (a % W)) * f + .5) * TS, (((a / W) | 0) + (((b / W) | 0) - ((a / W) | 0)) * f + .5) * TS]; }
+function drawTrains(g) {
+  R.trains = false; if (!D.lines || !D.lines.length || R.cam.z < 0.35) return;
+  const t = (R.tclock || 0) / 1000;
+  for (const L of D.lines) {
+    if (!L.path || L.path.length < 3 || !L.stations.some(f => f.active)) continue; R.trains = true;
+    const tl = trainTimeline(L), nT = Math.max(1, Math.min(4, Math.floor(L.stations.length / 2)));
+    for (let k = 0; k < nT; k++) {
+      const { p, dir } = trainAt(tl, t + tl.T * k / nT);
+      for (let c = 2; c >= 0; c--) {
+        const pc = p - dir * c * 0.95, [x, y] = pathXY(L.path, pc), [x2, y2] = pathXY(L.path, pc + dir * 0.3), ang = Math.atan2(y2 - y, x2 - x);
+        g.save(); g.translate(x, y); g.rotate(ang);
+        g.fillStyle = L.color; g.strokeStyle = '#fff'; g.lineWidth = 1.6;
+        g.beginPath(); g.roundRect(-TS * .44, -TS * .27, TS * .88, TS * .54, c === 0 ? [2, 6, 6, 2] : 2); g.fill(); g.stroke();
+        g.fillStyle = 'rgba(255,255,255,.8)'; g.fillRect(-TS * .3, -TS * .08, TS * .6, TS * .16);
+        g.restore();
+      }
+    }
+  }
+}
+function drawDots(g, kind) { const z = R.cam.z, r = Math.max(0.9, 1.3 / Math.sqrt(z)), col = kind === 'pop' ? '#1f5fbf' : '#d2462e';
+  g.fillStyle = R.dark ? 'rgba(10,14,20,.45)' : 'rgba(255,255,255,.55)'; g.fillRect(0, 0, W * TS, H * TS);
+  g.fillStyle = col; g.beginPath();
+  for (let i = 0; i < N; i++) { const zz = S.zone[i], l = S.lvl[i]; let v = 0;
+    if (zz && l) v = kind === 'pop' ? ZDEF[zz].pop[l] : ZDEF[zz].jobs[l];
+    if (!v) continue; const x = i % W, y = (i / W) | 0; let n = Math.floor(v / 10); if (hash2(x, y, 31) < (v % 10) / 10) n++;
+    for (let k = 0; k < n; k++) { const px = x * TS + 1.5 + hash2(x * 3 + k, y, 41) * (TS - 3), py = y * TS + 1.5 + hash2(x, y * 3 + k, 43) * (TS - 3); g.moveTo(px + r, py); g.arc(px, py, r, 0, 6.283); } }
+  for (const f of S.facs) { const d = FDEF[f.t]; if (kind !== 'jobs' || !d.jobs || !f.conn) continue; const n = Math.round(d.jobs / 20); for (let k = 0; k < n; k++) { const px = f.x * TS + 2 + hash2(f.x + k, f.y, 47) * (d.w * TS - 4), py = f.y * TS + 2 + hash2(f.x, f.y + k, 53) * (d.h * TS - 4); g.moveTo(px + r, py); g.arc(px, py, r, 0, 6.283); } }
+  g.fill(); }
 function rampColor(ramp, t) {
   const seg = (ramp.length - 1) * t, k = Math.min(ramp.length - 2, Math.floor(seg)), u = seg - k;
   const pa = ramp[k], pb = ramp[k + 1]; const a = hex2rgb(pa.slice(0, 7)), b = hex2rgb(pb.slice(0, 7));
@@ -311,9 +371,10 @@ function rampColor(ramp, t) {
 }
 function deadBadge(g, x, y) { const z = R.cam.z, r = Math.max(5, 7 / Math.max(z, 0.5)); g.fillStyle = '#d93025'; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = r * 0.25; g.stroke(); g.fillStyle = '#fff'; g.font = `700 ${r * 1.5}px "BIZ UDPGothic",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', x, y + r * 0.08); } // 動いていない施設のしるし
 function drawOverlay(g) {
-  const o = OVS[R.ov]; if (!R.ovc) { R.ovc = document.createElement('canvas'); R.ovc.width = W; R.ovc.height = H; }
+  const o = OVS[R.ov]; if (o.draw) { o.draw(g); return; } if (!R.ovc) { R.ovc = document.createElement('canvas'); R.ovc.width = W; R.ovc.height = H; }
   const c = R.ovc.getContext('2d'), img = c.createImageData(W, H), d = img.data;
-  for (let i = 0; i < N; i++) { const v = o.f(i); if (v < 0) continue; const [r, gg, b, a] = rampColor(o.ramp, clamp(v, 0, 1)); d[i * 4] = r; d[i * 4 + 1] = gg; d[i * 4 + 2] = b; d[i * 4 + 3] = Math.round(a * 255 * 0.72); }
+  if (o.col) for (let i = 0; i < N; i++) { const v = o.col(i); if (!v) continue; d[i * 4] = v[0]; d[i * 4 + 1] = v[1]; d[i * 4 + 2] = v[2]; d[i * 4 + 3] = Math.round(v[3] * 255); }
+  else for (let i = 0; i < N; i++) { const v = o.f(i); if (v < 0) continue; const [r, gg, b, a] = rampColor(o.ramp, clamp(v, 0, 1)); d[i * 4] = r; d[i * 4 + 1] = gg; d[i * 4 + 2] = b; d[i * 4 + 3] = Math.round(a * 255 * 0.72); }
   c.putImageData(img, 0, 0);
   if (o.road) { for (let i = 0; i < N; i++) { if (!S.road[i]) continue; const [r, gg, b] = rampColor(o.ramp, clamp(o.f(i), 0, 1)); g.fillStyle = `rgb(${r},${gg},${b})`; g.fillRect((i % W) * TS + 4, ((i / W) | 0) * TS + 4, TS - 8, TS - 8); } return; }
   g.imageSmoothingEnabled = R.style !== 'topo'; g.drawImage(R.ovc, 0, 0, W * TS, H * TS); g.imageSmoothingEnabled = true; // 地図スタイルではなめらかに

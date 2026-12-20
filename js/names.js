@@ -283,14 +283,33 @@ function computeLines() {
     const dist = new Map([[start, 0]]), q = [start];
     for (let h = 0; h < q.length; h++) { const i = q[h], x = i % W, y = (i / W) | 0; for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (S.rail[j] && !dist.has(j)) { dist.set(j, dist.get(i) + 1); q.push(j); } } }
     st.sort((a, b) => dist.get(a.y * W + a.x) - dist.get(b.y * W + b.x));
+    /* 列車が走る道筋：いちばん遠い端から、距離が1ずつ減る隣をたどって起点まで戻る */
+    const farEnd = c.reduce((m, i) => dist.get(i) > dist.get(m) ? i : m, start), path = [farEnd];
+    for (let i = farEnd; dist.get(i) > 0;) { const x = i % W, y = (i / W) | 0; let nx2 = -1;
+      for (const [dx, dy] of DIRS) { const ax = x + dx, ay = y + dy; if (ax < 0 || ay < 0 || ax >= W || ay >= H) continue; const j = ay * W + ax; if (dist.get(j) === dist.get(i) - 1) { nx2 = j; break; } }
+      if (nx2 < 0) break; path.push(nx2); i = nx2; }
+    path.reverse();
     const far = c.reduce((m, i) => dist.get(i) > dist.get(m) ? i : m, start);
     const nbA = edgeNb(start), nbB = far !== start ? edgeNb(far) : null, id = Math.min(...st.map(f => f.id)), k = lines.length;
     const nm = nameOf('L' + id, (nbA || nbB) ? (nbB || nbA).name.replace(/(市|町|村)$/, '') + '線' : cityBase() + '線');
-    const L = { id, name: nm, color: LINEC[k % LINEC.length], code: String.fromCharCode(65 + k), stations: st, from: nbA, to: nbB, tiles: c };
+    const L = { id, name: nm, color: LINEC[k % LINEC.length], code: String.fromCharCode(65 + k), stations: st, from: nbA, to: nbB, tiles: c, path, riders: 0 };
+    for (const f of st) { f.riders = stationRiders(f); L.riders += f.riders; }
     st.forEach((f, n) => D.stLine[f.id] = { line: L, idx: n });
     lines.push(L);
   });
   D.lines = lines;
+  /* 開業の知らせ：駅が動き出した路線を初めて見たとき（読み込み直後の1回目は記録だけ） */
+  const open = lines.filter(L => L.stations.some(f => f.active));
+  if (!D.linesSeen) { D.linesSeen = new Set(open.map(L => L.id)); return; }
+  for (const L of open) if (!D.linesSeen.has(L.id)) { D.linesSeen.add(L.id); if (!S.gen && HOOK.lineOpen) HOOK.lineOpen(L); }
+}
+/* 駅の1日の乗車人数（目安）：半径8マスの住民と働く人から、近いほど多く数える */
+function stationRiders(f) {
+  if (!f.active) return 0; let v = 0;
+  for (let y = Math.max(0, f.y - 8); y <= Math.min(H - 1, f.y + 8); y++) for (let x = Math.max(0, f.x - 8); x <= Math.min(W - 1, f.x + 8); x++) {
+    const d = Math.hypot(x - f.x, y - f.y); if (d > 8) continue; const i = y * W + x, z = S.zone[i], l = S.lvl[i]; if (!z || !l) continue;
+    v += (ZDEF[z].pop[l] * 0.22 + ZDEF[z].jobs[l] * 0.18) * (1 - d / 9); }
+  return Math.round(v * (D.railLinks && D.railLinks.size ? 1.3 : 1) / 10) * 10;
 }
 function stationSignData(f) {
   const s = D.stLine && D.stLine[f.id]; const nm = facName(f).replace(/駅$/, ''), y = nameOf('y' + f.id, yomi(nm));
