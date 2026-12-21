@@ -391,3 +391,17 @@ body:has(#toasts .toast) #tipChip{display:none}
 body.notips .tabs button[data-tab="tips"],body.notips #tipChip{display:none!important}
 #legend .lg{display:inline-flex;align-items:center;gap:4px;margin-right:8px;font-size:12px;white-space:nowrap}
 #legend .lg i{width:12px;height:12px;border-radius:3px;display:inline-block;border:1px solid rgba(0,0,0,.15)}
+
+.voices{list-style:none;margin:0;padding:0}
+.voices li{border-bottom:1px solid var(--line,rgba(127,127,127,.25));padding:9px 2px 8px 10px;border-left:3px solid transparent}
+.voices li.vn{border-left-color:#d93025}.voices li.vp{border-left-color:#3a9d4a}
+.voices .vh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px}
+.voices .vwho{background:none;border:0;padding:0;font:inherit;font-weight:700;color:inherit;text-align:left;cursor:pointer;min-height:0}
+.voices p{margin:3px 0 2px;font-size:14px;line-height:1.5}
+
+#ride{position:absolute;left:50%;transform:translateX(-50%);bottom:84px;z-index:6;display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 8px 8px 14px;box-shadow:0 6px 24px rgba(0,0,0,.2);max-width:calc(100% - 24px)}
+#ride[hidden]{display:none}
+#rideTxt{font-size:14px;line-height:1.45;min-width:0}#rideTxt small{margin-left:6px;opacity:.7}
+#ride button{min-height:44px;white-space:nowrap}
+body.riding #guide,body.riding #warnChip,body.riding #tipChip{display:none!important}
+#nightBtn{white-space:nowrap}#nightBtn.on{background:#1d2a4a;color:#ffe9a8;border-color:#1d2a4a}

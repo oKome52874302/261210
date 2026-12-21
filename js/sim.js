@@ -550,7 +550,7 @@ function tick() {
     HOOK.year && HOOK.year(yearOf(S.month - 1), D.tot.pop - ys.pop, S.funds - ys.funds); S.yearStart = { pop: D.tot.pop, funds: S.funds }; }
   if (S.month === 1) annualGrant();
   if (D.util.wasteSoon && !S.events.warnGomi) { S.events.warnGomi = 1; HOOK.toast('もうすぐごみが処理しきれなくなります', '人口2,000人を超えると、ごみ処理が足りないと支持率と地価が下がります。清掃工場か、潮見市との広域ごみ処理の協定を準備しましょう。'); }
-  checkMissions(); tipTriggers(); if (typeof legacyTick === 'function') legacyTick();
+  checkMissions(); tipTriggers(); if (typeof legacyTick === 'function') legacyTick(); if (typeof voicesTick === 'function') voicesTick();
   S.hist.push({ m: S.month, pop: D.tot.pop, net: Math.round(D.fin.net), funds: Math.round(S.funds), jobs: D.tot.jobs }); if (S.hist.length > 600) S.hist.shift();
   if (S.approval < 20 && D.tot.pop > 500) { S.lowAp++; if (S.lowAp === 6) HOOK.tip('recall'); if (S.lowAp >= 12) { S.lowAp = 0; S.recalls = (S.recalls || 0) + 1; S.approval = 45; chron('リコールが成立し、首長が交代');
     const msg = `支持率20%未満が1年続き、住民投票で解職が決まりました。新しい首長のもとで支持率は45%から再スタートしますが、${S.diff === 'easy' ? '「かんたん」なので総合点は減りません' : `総合点から${fmtN0(RECALL_PENALTY)}点が引かれます`}（${S.recalls}回目）。`;

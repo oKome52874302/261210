@@ -12,6 +12,7 @@ HOOK.tip = id => { if (!id || !TIPS[id] || S.tips[id] !== undefined) return; S.t
 HOOK.toast = (t, b) => toast(t, b);
 HOOK.year = (y, dp, df) => toast(`${y}年のまとめ`, `人口 ${dp >= 0 ? '+' : ''}${fmtN(dp)}人・資金 ${df >= 0 ? '+' : ''}${fmtMoney(df).replace('−', '-')}`);
 HOOK.event = e => { U.evq.push(e); };
+HOOK.voice = v => { U.tabsDirty = true; if (U.tab === 'vo') { S.voiceNew = 0; U.panelVer = -1; } if (U.bubbles && v.i >= 0 && performance.now() - (R.bubbleAt || 0) > 5000) { R.bubble = { ...v, at: performance.now() }; R.bubbleAt = R.bubble.at; R.dirty = true; } };
 HOOK.lineOpen = L => { const st = L.stations; chron(`${L.name}が開業`); U.evq.push({ title: `🚃 ${L.name} 開業！`, body: `${facName(st[0])}${st.length > 1 ? ' 〜 ' + facName(st[st.length - 1]) : ''}に列車が走り始めました。${L.from || L.to ? '隣町とも直通しています。' : ''}地図の上を列車が往復します。駅の近くは地価が上がり、車で通う人が減ります。`, choices: [{ t: '路線図を見る', fx: () => setTimeout(() => lineMap(L.id), 50) }, { t: '閉じる' }] }); };
 HOOK.gameover = (t, b) => { U.evq.push({ title: t, body: b, choices: [{ t: '続ける' }, { t: '新しい街をつくる', fx: () => setTimeout(newGameDialog, 50) }] }); };
 
@@ -70,6 +71,7 @@ const TOOL_OV = { cityhall: 'site', well: 'gw', levee: 'flood', waterworks: 'gw'
 function setOverlay(k, user) { R.ov = k; if (user) U.userOv = k; $('#ovSel').value = k; const o = OVS[k];
   $('#legend').innerHTML = o.leg ? o.leg.map(([c, t]) => `<span class="lg"><i style="background:${c}"></i>${esc(t)}</span>`).join('') : o.ramp ? `<span>${o.lo()}</span><i style="background:linear-gradient(90deg,${o.ramp.map(c => c.length > 7 ? 'transparent' : c).join(',')})"></i><span>${o.hi()}</span>` : ''; R.dirty = true; }
 function setTool(id) {
+  if (R.follow) stopRide();
   if (U.pending) clearPending(true);
   U.tool = id; setOverlay(TOOL_OV[id] || U.userOv || 'none');
   $('#routeBtn').hidden = !['road', 'avenue', 'rail'].includes(id); document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === id)); R.preview = null; R.dirty = true; if ($('#tut')) { $('#tut').dataset.k = ''; }
@@ -104,7 +106,7 @@ function bindInput() {
     const dr = U.drag; const t = TOOLS.find(x => x.id === U.tool);
     if (dr) {
       if (Math.hypot(e.offsetX - dr.sx, e.offsetY - dr.sy) > 6) dr.moved = true;
-      if (dr.pan || ((t.kind === 'inspect' || t.kind === 'place' || t.kind === 'pin') && dr.moved)) { dr.pan = true; R.cam.x -= (e.offsetX - dr.lx) / R.cam.z; R.cam.y -= (e.offsetY - dr.ly) / R.cam.z; clampCam(); dr.lx = e.offsetX; dr.ly = e.offsetY; R.dirty = true; return; }
+      if (dr.pan || ((t.kind === 'inspect' || t.kind === 'place' || t.kind === 'pin') && dr.moved)) { if (R.follow) stopRide(); dr.pan = true; R.cam.x -= (e.offsetX - dr.lx) / R.cam.z; R.cam.y -= (e.offsetY - dr.ly) / R.cam.z; clampCam(); dr.lx = e.offsetX; dr.ly = e.offsetY; R.dirty = true; return; }
       dr.lx = e.offsetX; dr.ly = e.offsetY;
       if (inMap || true) updatePreview(dr.tx, dr.ty, clamp(tx, 0, W - 1), clamp(ty, 0, H - 1));
     } else if (t.kind === 'place' && inMap && !U.pending) updatePreview(tx, ty, tx, ty);
@@ -115,6 +117,7 @@ function bindInput() {
     const t = TOOLS.find(x => x.id === U.tool);
     if (dr.pan && dr.moved) return;
     const [tx, ty] = screenToTile(e.offsetX, e.offsetY); const ex = clamp(tx, 0, W - 1), ey = clamp(ty, 0, H - 1);
+    if (t.kind === 'inspect' && !tutOn()) { const hit = trainHit(R.cam.x + e.offsetX / R.cam.z, R.cam.y + e.offsetY / R.cam.z); if (hit) { startRide(hit); return; } }
     if (t.kind === 'inspect') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) { U.inspect = ty * W + tx; R.sel = U.inspect; if (tutOn() && isPhone() && TUT[S.tut].tool && TUT[S.tut].tool !== 'inspect') { hoverInfo(U.inspect); const my = U.stId = (U.stId || 0) + 1; setTimeout(() => { if (U.stId === my) setStatus(''); }, 2500); R.dirty = true; return; } openSide(); U.tab = 'ov'; renderTabs(); renderPanel(true); R.dirty = true; } return; }
     if (dr.pan) return;
     if (t.kind === 'pin') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) pinDialog(ty * W + tx); return; }
@@ -134,7 +137,7 @@ function bindInput() {
     if (e.key === '+' || e.key === ';') zoomAt(R.vw / 2, R.vh / 2, 1.25); if (e.key === '-') zoomAt(R.vw / 2, R.vh / 2, 0.8);
   });
   addEventListener('keyup', e => { if (e.key === ' ') U.space = false; });
-  try { U.quick = !!localStorage.getItem('zk-quick'); U.tipsOn = localStorage.getItem('zk-tips') === '1'; } catch (e) { }
+  try { U.quick = !!localStorage.getItem('zk-quick'); U.tipsOn = localStorage.getItem('zk-tips') === '1'; U.bubbles = localStorage.getItem('zk-bubble') !== '0'; } catch (e) { U.bubbles = true; }
   document.body.classList.toggle('notips', !U.tipsOn);
   $('#cfmOk').onclick = confirmPending; $('#cfmNo').onclick = () => clearPending();
   $('#zIn').onclick = () => zoomAt(R.vw / 2, R.vh / 2, 1.3); $('#zOut').onclick = () => zoomAt(R.vw / 2, R.vh / 2, 1 / 1.3);
@@ -304,18 +307,34 @@ function renderTop() {
   const h = S.hist, d = h.length > 12 ? D.tot.pop - h[h.length - 13].pop : 0; $('#kPopD').textContent = h.length > 12 ? (d >= 0 ? '+' : '') + fmtN(d) + '/年' : ''; $('#kPopD').className = 'num ' + (d >= 0 ? 'up' : 'down');
   $('#kAp').textContent = Math.round(S.approval) + '%'; $('#kAp').className = 'num' + (S.approval < 30 ? ' down' : '');
 }
+/* ---------- 車窓モード：列車をタップすると、カメラがその列車を追いかける ---------- */
+function startRide(hit) {
+  const L = D.lines && D.lines.find(l => l.id === hit.id); if (!L) return; R.follow = hit; if (!U.speed) setSpeed(1);
+  if (R.cam.z < 1.6) { const s = trainState(L, hit.k); centerOn(s.x / TS, s.y / TS, 2); }
+  $('#ride').hidden = false; document.body.classList.add('riding'); U.rideTxt = ''; R.dirty = true; closeSide && isPhone() && closeSide();
+}
+function stopRide() { R.follow = null; $('#ride').hidden = true; document.body.classList.remove('riding'); R.dirty = true; }
+function rideFrame(now) {
+  const L = D.lines && D.lines.find(l => l.id === R.follow.id); if (!L || R.follow.k >= trainCount(L)) { stopRide(); return; }
+  const s = trainState(L, R.follow.k), cx = R.cam.x + R.vw / R.cam.z / 2, cy = R.cam.y + R.vh / R.cam.z / 2;
+  R.cam.x += (s.x - cx) * 0.18; R.cam.y += (s.y - cy) * 0.18; clampCam(); R.dirty = true;
+  if (now - (U.rideAt || 0) > 250) { U.rideAt = now;
+    const txt = `<b style="color:${L.color}">🚃 ${esc(L.name)}</b> ${s.dest ? esc(s.dest) + ' 行き' : ''}<br>${s.at ? `ただいま <b>${esc(facName(s.at))}</b>` : s.next ? `次は <b>${esc(facName(s.next))}</b>` : 'まもなく終点'}${s.at || s.next ? `<small>（1日 約${fmtN((s.at || s.next).riders || 0)}人）</small>` : ''}`;
+    if (txt !== U.rideTxt) { U.rideTxt = txt; $('#rideTxt').innerHTML = txt; } }
+}
 function setSpeed(s) { if (s && !U.speed) U.last = performance.now(); if (!s && U.speed) U.prevSpeed = U.speed; U.speed = s; document.querySelectorAll('.speed button').forEach(b => b.classList.toggle('on', +b.dataset.sp === s)); }
 
 /* ---------- 右パネル ---------- */
 function renderTabs() {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === U.tab));
   if (U.tab === 'tips' && S) { S.tipsRead = S.tipsRead || {}; for (const k in S.tips) S.tipsRead[k] = 1; }
+  const vb = document.querySelector('.tabs button[data-tab="vo"]'); if (vb && S) { if (U.tab === 'vo') S.voiceNew = 0; const n = S.voiceNew || 0; vb.innerHTML = `まちの声${n ? `<span class="tnew">${n > 9 ? '9+' : n}</span>` : ''}`; }
   const tb = document.querySelector('.tabs button[data-tab="tips"]'); if (tb && S) { const n = Object.keys(S.tips || {}).filter(k => !(S.tipsRead || {})[k]).length; tb.innerHTML = `Tips${n ? `<span class="tnew">${n}</span>` : ''}`; }
 }
 function renderPanel(force) {
   if (!S || !D) return;
   if (!force && U.panelVer === D.ver) return; U.panelVer = D.ver;
-  const el = $('#panel'), st = el.scrollTop; const f = { ov: panelOverview, fin: panelFinance, nb: panelNeighbors, ms: panelMissions, tips: panelTips }[U.tab];
+  const el = $('#panel'), st = el.scrollTop; const f = { ov: panelOverview, fin: panelFinance, nb: panelNeighbors, ms: panelMissions, tips: panelTips, vo: panelVoices }[U.tab];
   if (U.tab === 'fin' && el.contains(document.activeElement) && document.activeElement.type === 'range') { updateFinNumbers(); return; }
   el.innerHTML = f(); el.scrollTop = st; bindPanel(el);
 }
@@ -456,6 +475,13 @@ function panelMissions() {
 function panelReqs() { const q = S.req;
   return `<h3>依頼 ${q.done.length} 達成 ／ ${q.list.length}件</h3><ul class="ms">${q.list.map((k, i) => { const R0 = REQS[k], d = q.done.includes(k), f = q.failed.includes(k), now = i === q.i;
     return `<li class="${d ? 'done' : ''}"><span class="ck">${d ? '✓' : f ? '×' : now ? '▶' : ''}</span><span>${esc(R0.t)}</span><small>${d ? '達成' : f ? '期限切れ' : now ? `あと${leftText(R0.m - (S.month - q.start))}・${esc(R0.p())}` : `${esc(R0.from)}・期限${R0.m / 12}年`}</small></li>`; }).join('')}</ul>`; }
+function panelVoices() {
+  const vs = S.voices || [];
+  if (!vs.length) return `<h3>まちの声</h3><p class="mute">住民が増えると、暮らしの感想がここに流れてきます。不満の声は、街の困りごとのヒントです。</p>`;
+  const bad = vs.slice(0, 12).filter(v => v.mood === '-').length;
+  return `<h3>まちの声</h3><p class="mute">${bad >= 6 ? '😟 最近は不満の声が多めです。' : bad <= 2 ? '😊 最近はおおむね好評です。' : '最近の声はいろいろです。'}名前をタップすると、その人の住む場所へ移動します。</p>
+    <ul class="voices">${vs.slice(0, 40).map(v => `<li class="v${v.mood === '-' ? 'n' : v.mood === '+' ? 'p' : ''}"><div class="vh"><button class="vwho" ${v.i >= 0 ? `data-vi="${v.i}"` : 'disabled'}>${esc(v.who)}</button><span class="mute">${yearOf(v.m)}年${v.m % 12 + 1}月</span></div><p>${esc(v.t)}</p><small class="mute">♡ ${v.likes}</small></li>`).join('')}</ul>`;
+}
 function panelTips() {
   const ids = Object.keys(TIPS), got = ids.filter(k => S.tips[k] !== undefined);
   const cats = [...new Set(ids.map(k => TIPS[k].cat))];
@@ -465,6 +491,7 @@ function panelTips() {
   return h;
 }
 function bindPanel(el) {
+  el.querySelectorAll('[data-vi]').forEach(b => b.onclick = () => { const i = +b.dataset.vi; centerOn(i % W, (i / W) | 0, Math.max(R.cam.z, 1.6)); R.sel = i; R.dirty = true; if (isPhone()) closeSide && closeSide(); });
   const rs = [['rRes', 'res'], ['rProp', 'prop'], ['rCorp', 'corp']];
   for (const [id, k] of rs) { const e = el.querySelector('#' + id); if (!e) continue; e.oninput = () => { S.rates[k] = +e.value; updateFinNumbers(); if (k === 'res') HOOK.tip(S.rates.res > 6 ? 'tiebout' : 'restax'); if (k === 'prop') HOOK.tip('proptax'); if (k === 'corp') HOOK.tip('tax_corp'); }; }
   const b = (id, fn) => { const e = el.querySelector(id); if (e) e.onclick = fn; };
@@ -611,7 +638,9 @@ function menu() {
     <button id="mSave" class="primary">保存する</button><button id="mLoad">保存した街を読み込む</button><button id="mNew">新しい街をつくる</button><button id="mImg">地図を画像にする</button><button id="mTut">チュートリアル</button><button id="mHelp">遊び方</button><button id="mTitle">タイトルにもどる（保存します）</button>
     <button data-close>閉じる</button></div>
     <label class="chk"><input type="checkbox" id="mQuick" ${U.quick ? 'checked' : ''}> 確認なしですぐ建てる（「✅ 決定」を出さない）</label>
+    <label class="chk"><input type="checkbox" id="mBub" ${U.bubbles ? 'checked' : ''}> 地図に住民の声（吹き出し）を出す</label>
     <label class="chk"><input type="checkbox" id="mTips" ${U.tipsOn ? 'checked' : ''}> 地理・経済の解説（Tips）を表示する</label>`, el => {
+    el.querySelector('#mBub').onchange = e => { U.bubbles = e.target.checked; R.bubble = null; R.dirty = true; try { localStorage.setItem('zk-bubble', U.bubbles ? '1' : '0'); } catch (x) { } };
     el.querySelector('#mTips').onchange = e => { U.tipsOn = e.target.checked; document.body.classList.toggle('notips', !U.tipsOn); if (!U.tipsOn && U.tab === 'tips') { U.tab = 'ov'; renderTabs(); renderPanel(true); } try { localStorage.setItem('zk-tips', U.tipsOn ? '1' : ''); } catch (er) { } };
     el.querySelector('#mQuick').onchange = e => { U.quick = e.target.checked; try { localStorage.setItem('zk-quick', U.quick ? '1' : ''); } catch (er) { } };
     el.querySelector('#mSave').onclick = () => { save(); closeModal(); setSpeed(prev); };
@@ -729,7 +758,8 @@ function frame(now) {
     if (S.month % 12 === 0) save(true);
   }
   if (S) { const dtc = Math.min(100, now - (U.lastFrame || now)); U.lastFrame = now; if (U.speed && !U.modalOpen) R.tclock = (R.tclock || 0) + dtc;
-    if (R.trains && U.speed && !U.modalOpen && now - (R.lastTrain || 0) > 60) { R.lastTrain = now; R.dirty = true; }
+    if (R.trains && U.speed && !U.modalOpen && now - (R.lastTrain || 0) > (R.follow ? 33 : 60)) { R.lastTrain = now; R.dirty = true; }
+    if (R.follow) rideFrame(now);
     runEvents(); flushTips(now); if (U.tabsDirty) { U.tabsDirty = false; renderTabs(); } if (D.namesVer !== D.ver && now - (U.lastNames || 0) > 700) { U.lastNames = now; computeNames(); R.dirty = true; } if (R.dirty || R.anim) draw(); if (U.ver !== D.ver && now - (U.lastPanel || 0) > 500) { U.ver = D.ver; U.lastPanel = now; renderPanel(); renderGuide(); }
     if (now - (U.lastTut || 0) > 400) { U.lastTut = now; tutCheck(); renderTut(); } }
   requestAnimationFrame(frame);
@@ -752,6 +782,10 @@ function boot(data) {
   const STN = { web: 'ナビ地図', atlas: '道路地図', topo: '地形図' };
   const applyStyle = () => { $('#styleBtn').textContent = '表示：' + STN[R.style] + ' ▸'; if (S) buildTerrain(); R.forestVer = null; R.dirty = true; };
   try { R.style = localStorage.getItem('zk-style') || 'web'; if (!STN[R.style]) R.style = 'web'; } catch (e) { }
+  const applyNight = () => { const b = $('#nightBtn'); b.setAttribute('aria-pressed', R.night ? 'true' : 'false'); b.textContent = R.night ? '☀️ 昼' : '🌙 夜'; b.classList.toggle('on', !!R.night); R.dirty = true; };
+  try { R.night = localStorage.getItem('zk-night') === '1'; } catch (e) { } applyNight();
+  $('#nightBtn').onclick = () => { R.night = !R.night; try { localStorage.setItem('zk-night', R.night ? '1' : '0'); } catch (e) { } applyNight(); };
+  $('#rideOff').onclick = () => stopRide();
   $('#styleBtn').onclick = () => { R.style = { web: 'atlas', atlas: 'topo', topo: 'web' }[R.style]; try { localStorage.setItem('zk-style', R.style); } catch (e) { } applyStyle(); }; applyStyle();
   $('#menuBtn').onclick = menu; $('#sideBtn').onclick = () => { if (matchMedia('(min-width:901px) and (min-height:501px)').matches) setDock(!document.body.classList.contains('dock')); else $('#side').classList.toggle('open'); }; $('#sideClose').onclick = () => { closeSide(); renderTop(); };
   $('#warnChip').onclick = () => { U.tab = 'ov'; renderTabs(); openSide(); renderPanel(true); renderTop(); };

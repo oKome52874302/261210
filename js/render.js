@@ -257,6 +257,7 @@ function draw() {
   if (at && !WEB() && D.signals && cam.z >= 0.8) { // 信号：交差点の角に置く小さな丸（道路地図の信号記号）
     for (const i of D.signals) { const x = i % W, y = (i / W) | 0; if (x < x0 || x > x1 || y < y0 || y > y1) continue; const sx = x * TS + TS - 1.5, sy = y * TS + 1.5;
       g.fillStyle = R.dark ? '#e8eef0' : '#26292b'; g.beginPath(); g.arc(sx, sy, 3.2, 0, 7); g.fill(); g.fillStyle = R.dark ? '#26292b' : '#fff'; g.beginPath(); g.arc(sx, sy, 1.3, 0, 7); g.fill(); } }
+  if (R.night) drawNight(g, x0, y0, x1, y1);
   drawTrains(g);
   // オーバーレイ
   if (R.ov !== 'none') drawOverlay(g);
@@ -282,8 +283,9 @@ function draw() {
     g.fillStyle = nb.conn ? '#3a9d4a' : '#9aa5aa'; g.beginPath(); g.arc(bx + 12, by + 13, 4, 0, 7); g.fill();
     g.fillStyle = p.label; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(txt, bx + 21, by + 14);
   }
+  const bub = drawBubble(g, cam);
   if (drawLinkTargets(g, cam)) { R.dirty = false; R.anim = true; return; }
-  R.anim = false; R.dirty = false;
+  R.anim = bub; R.dirty = false;
 }
 const OVS = {
   none: { n: 'なし' },
@@ -315,17 +317,36 @@ function hazardCol(i) { if (T.water[i]) return null; const sl = T.slopeP[i];
   const f = floodEff(i); if (f > 0.75) return [242, 133, 201, 0.75]; if (f > 0.6) return [255, 145, 145, 0.72]; if (f > 0.45) return [255, 183, 183, 0.72]; if (f > 0.3) return [247, 245, 169, 0.8];
   if (T.elev[i] < 5 && T.dSea[i] <= 4) return [126, 200, 255, 0.6]; return null; }
 // ドットマップ：1つ＝10人。点の位置はマスごとに決まっている（毎回同じ）
+/* ---------- 住民の声の吹き出し（画面座標）。約5秒でふわっと消える ---------- */
+function drawBubble(g, cam) {
+  const b = R.bubble; if (!b) return false; const age = performance.now() - b.at; if (age > 5200) { R.bubble = null; return false; }
+  const sx = ((b.i % W) + .5) * TS, sy = (((b.i / W) | 0) + .5) * TS, x = (sx - cam.x) * cam.z, y = (sy - cam.y) * cam.z;
+  if (x < 0 || y < 0 || x > R.vw || y > R.vh) return true;
+  const a = Math.min(1, age / 250, (5200 - age) / 500); g.save(); g.globalAlpha = a;
+  const txt = b.t.length > 26 ? b.t.slice(0, 25) + '…' : b.t; g.font = '600 13px "BIZ UDPGothic",sans-serif'; const tw = g.measureText(txt).width;
+  g.font = '11px "BIZ UDPGothic",sans-serif'; const who = b.who.length > 24 ? b.who.slice(0, 23) + '…' : b.who; const ww = g.measureText(who).width;
+  const w = Math.max(tw, ww) + 22, h = 46, bx = clamp(x - w / 2, 6, R.vw - w - 6), by = clamp(y - h - 16 - (1 - Math.min(1, age / 250)) * 6, 6, R.vh - h - 6);
+  const col = b.mood === '-' ? '#d93025' : b.mood === '+' ? '#3a9d4a' : (R.dark ? '#8a979c' : '#9aa5aa');
+  g.fillStyle = R.dark ? 'rgba(32,36,40,.96)' : 'rgba(255,255,255,.97)'; g.strokeStyle = col; g.lineWidth = 1.5;
+  g.beginPath(); g.roundRect(bx, by, w, h, 10); g.fill(); g.stroke();
+  g.beginPath(); g.moveTo(clamp(x, bx + 12, bx + w - 12) - 6, by + h - .5); g.lineTo(x, y - 6); g.lineTo(clamp(x, bx + 12, bx + w - 12) + 6, by + h - .5); g.fill(); g.stroke();
+  g.fillStyle = col; g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill();
+  g.textAlign = 'left'; g.textBaseline = 'top'; g.fillStyle = R.dark ? '#aab4b8' : '#5f6b70'; g.fillText(who, bx + 11, by + 7);
+  g.font = '600 13px "BIZ UDPGothic",sans-serif'; g.fillStyle = R.dark ? '#eef2f3' : '#1d2327'; g.fillText(txt, bx + 11, by + 24);
+  g.restore(); return true;
+}
 /* ---------- 列車：路線の色の3両編成が線路を往復し、駅で少し止まる ---------- */
 const TRAIN_V = 3.2, TRAIN_DWELL = 1.1;
 function trainTimeline(L) {
   if (L._tl && L._tl.n === L.path.length && L._tl.k === L.stations.length) return L._tl;
-  const P = L.path, n = P.length, stIdx = new Set(); const pos = new Map(P.map((t, k) => [t, k]));
-  for (const f of L.stations) { const k = pos.get(f.y * W + f.x); if (k !== undefined) stIdx.add(k); }
+  const P = L.path, n = P.length, stIdx = new Set(), st = []; const pos = new Map(P.map((t, k) => [t, k]));
+  for (const f of L.stations) { const k = pos.get(f.y * W + f.x); if (k !== undefined) { stIdx.add(k); st.push({ k, f }); } }
+  st.sort((a, b) => a.k - b.k);
   const seg = []; let t = 0; const push = (a, b, d) => { seg.push({ t0: t, t1: t + d, a, b }); t += d; };
   const run = (from, to) => { const dir = to > from ? 1 : -1; let last = from;
     for (let k = from; k !== to + dir; k += dir) { if (stIdx.has(k) || k === to) { if (k !== last) push(last, k, Math.abs(k - last) / TRAIN_V); push(k, k, TRAIN_DWELL); last = k; } } };
   if (n > 1) { run(0, n - 1); run(n - 1, 0); }
-  return (L._tl = { n, k: L.stations.length, seg, T: t || 1 });
+  return (L._tl = { n, k: L.stations.length, seg, T: t || 1, st });
 }
 function trainAt(tl, t) {
   t = ((t % tl.T) + tl.T) % tl.T; let lo = 0, hi = tl.seg.length - 1;
@@ -335,20 +356,53 @@ function trainAt(tl, t) {
 }
 function pathXY(P, p) { p = clamp(p, 0, P.length - 1); const k = Math.floor(p), f = p - k, a = P[k], b = P[Math.min(P.length - 1, k + 1)];
   return [((a % W) + ((b % W) - (a % W)) * f + .5) * TS, (((a / W) | 0) + (((b / W) | 0) - ((a / W) | 0)) * f + .5) * TS]; }
+function trainCount(L) { return Math.max(1, Math.min(4, Math.floor(L.stations.length / 2))); }
+/* k番目の列車の今の位置・向き・次の駅・行き先 */
+function trainState(L, k) {
+  const tl = trainTimeline(L), { p, dir } = trainAt(tl, (R.tclock || 0) / 1000 + tl.T * k / trainCount(L)), [x, y] = pathXY(L.path, p);
+  const at = tl.st.find(s => Math.abs(s.k - p) < 0.01), nx = dir > 0 ? tl.st.find(s => s.k > p + 0.01) : [...tl.st].reverse().find(s => s.k < p - 0.01);
+  const end = dir > 0 ? tl.st[tl.st.length - 1] : tl.st[0], ext = dir > 0 ? L.to : L.from;
+  return { p, dir, x, y, at: at && at.f, next: nx && nx.f, dest: ext ? ext.name : end && facName(end.f) };
+}
+function trainHit(wx, wy) {
+  if (!D.lines) return null; let best = null, bd = TS * 1.3;
+  for (const L of D.lines) { if (!L.path || L.path.length < 3 || !L.stations.some(f => f.active)) continue;
+    for (let k = 0; k < trainCount(L); k++) { const s = trainState(L, k);
+      for (let c = 0; c < 3; c++) { const [x, y] = pathXY(L.path, s.p - s.dir * c * 0.95), d = Math.hypot(x - wx, y - wy); if (d < bd) { bd = d; best = { id: L.id, k }; } } } }
+  return best;
+}
+/* ---------- 夜景：地図を暗くして、家・お店・駅・街灯に明かりをともす ---------- */
+function drawNight(g, x0, y0, x1, y1) {
+  g.fillStyle = 'rgba(6,12,30,.66)'; g.fillRect(x0 * TS, y0 * TS, (x1 - x0 + 1) * TS, (y1 - y0 + 1) * TS);
+  g.save(); g.globalCompositeOperation = 'lighter';
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const i = y * W + x, z = S.zone[i], l = S.lvl[i];
+    if (z && l && z !== 6) { const n = Math.min(7, (z === 2 || z === 4 ? 2 : 1) + l), warm = z === 1 || z === 2;
+      g.fillStyle = warm ? 'rgba(255,196,110,.9)' : z === 3 ? 'rgba(255,236,190,.95)' : z === 5 ? 'rgba(255,170,90,.7)' : 'rgba(210,230,255,.9)';
+      for (let k = 0; k < n; k++) { if (hash2(x * 5 + k, y, 77) < 0.25) continue; g.fillRect(x * TS + 2 + hash2(x, y * 5 + k, 71) * (TS - 5), y * TS + 2 + hash2(x * 7 + k, y, 73) * (TS - 5), 1.6, 1.6); }
+      if (z === 3 && l >= 2) { g.fillStyle = 'rgba(255,220,150,.10)'; g.beginPath(); g.arc(x * TS + TS / 2, y * TS + TS / 2, TS * 0.9, 0, 7); g.fill(); } }
+    else if (S.road[i] === 2 && (x + y) % 2 === 0) { g.fillStyle = 'rgba(255,214,140,.55)'; g.beginPath(); g.arc(x * TS + TS / 2, y * TS + TS / 2, 1.3, 0, 7); g.fill(); }
+  }
+  for (const f of S.facs) { if (f.x < x0 - 3 || f.x > x1 + 3 || f.y < y0 - 3 || f.y > y1 + 3) continue; const d = FDEF[f.t], cx = (f.x + d.w / 2) * TS, cy = (f.y + d.h / 2) * TS;
+    if (f.t === 'station' && f.active) { const gr = g.createRadialGradient(cx, cy, 0, cx, cy, TS * 2.2); gr.addColorStop(0, 'rgba(255,245,210,.55)'); gr.addColorStop(1, 'rgba(255,245,210,0)'); g.fillStyle = gr; g.fillRect(cx - TS * 2.2, cy - TS * 2.2, TS * 4.4, TS * 4.4); }
+    else if (f.conn && f.t !== 'well') { g.fillStyle = 'rgba(200,225,255,.35)'; g.fillRect(cx - 1.5, cy - 1.5, 3, 3); } }
+  g.restore();
+}
 function drawTrains(g) {
   R.trains = false; if (!D.lines || !D.lines.length || R.cam.z < 0.35) return;
   const t = (R.tclock || 0) / 1000;
   for (const L of D.lines) {
     if (!L.path || L.path.length < 3 || !L.stations.some(f => f.active)) continue; R.trains = true;
-    const tl = trainTimeline(L), nT = Math.max(1, Math.min(4, Math.floor(L.stations.length / 2)));
+    const nT = trainCount(L);
     for (let k = 0; k < nT; k++) {
-      const { p, dir } = trainAt(tl, t + tl.T * k / nT);
+      const { p, dir } = trainState(L, k), fol = R.follow && R.follow.id === L.id && R.follow.k === k;
+      if (R.night) { const [hx, hy] = pathXY(L.path, p - dir * 0.95), gr = g.createRadialGradient(hx, hy, 0, hx, hy, TS * 2); gr.addColorStop(0, 'rgba(255,240,180,.35)'); gr.addColorStop(1, 'rgba(255,240,180,0)'); g.fillStyle = gr; g.fillRect(hx - TS * 2, hy - TS * 2, TS * 4, TS * 4); }
       for (let c = 2; c >= 0; c--) {
         const pc = p - dir * c * 0.95, [x, y] = pathXY(L.path, pc), [x2, y2] = pathXY(L.path, pc + dir * 0.3), ang = Math.atan2(y2 - y, x2 - x);
         g.save(); g.translate(x, y); g.rotate(ang);
-        g.fillStyle = L.color; g.strokeStyle = '#fff'; g.lineWidth = 1.6;
+        g.fillStyle = L.color; g.strokeStyle = fol ? '#ffd400' : '#fff'; g.lineWidth = fol ? 2.6 : 1.6;
         g.beginPath(); g.roundRect(-TS * .44, -TS * .27, TS * .88, TS * .54, c === 0 ? [2, 6, 6, 2] : 2); g.fill(); g.stroke();
-        g.fillStyle = 'rgba(255,255,255,.8)'; g.fillRect(-TS * .3, -TS * .08, TS * .6, TS * .16);
+        g.fillStyle = R.night ? '#fff3b0' : 'rgba(255,255,255,.8)'; g.fillRect(-TS * .3, -TS * .08, TS * .6, TS * .16);
         g.restore();
       }
     }

@@ -37,6 +37,7 @@
       <select id="ovSel"></select>
       <div id="legend"></div>
       <button id="styleBtn" aria-label="地図のスタイルを切り替える">地形図にする</button>
+      <button id="nightBtn" aria-pressed="false" aria-label="夜景に切り替える">🌙 夜</button>
     </div>
     <div id="guide" hidden></div>
     <div id="tut" hidden role="dialog" aria-live="polite"></div>
@@ -46,6 +47,7 @@
     <div id="cfm" hidden role="group" aria-label="確認"><span id="cfmTxt"></span><button id="cfmNo">❌ やめる</button><button id="cfmOk" class="primary">✅ 決定</button></div>
     <button id="routeBtn" hidden>引き方：自動ルート</button>
     <div id="toasts"></div>
+    <div id="ride" hidden role="status" aria-live="polite"><span id="rideTxt"></span><button id="rideOff">降りる</button></div>
     <div id="zoomBtns"><button id="zIn" aria-label="拡大">＋</button><button id="zOut" aria-label="縮小">−</button></div>
   </main>
   <aside id="side">
@@ -55,6 +57,7 @@
       <button data-tab="fin" role="tab">財政</button>
       <button data-tab="nb" role="tab">近隣</button>
       <button data-tab="ms" role="tab">目標</button>
+      <button data-tab="vo" role="tab">まちの声</button>
       <button data-tab="tips" role="tab">Tips</button>
     </div>
     <div id="panel"></div>
@@ -80,6 +83,7 @@
 <script src="js/sim.js"></script>
 <script src="js/names.js"></script>
 <script src="js/legacy.js"></script>
+<script src="js/voices.js"></script>
 <script src="js/demo.js"></script>
 <script src="js/render.js"></script>
 <script src="js/ui.js"></script>
