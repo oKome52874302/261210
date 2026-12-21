@@ -22,7 +22,7 @@ function toast(title, body, cls = '', btn) {
   if (btn) { const b = document.createElement('button'); b.textContent = btn.t; b.onclick = () => { btn.fn(); el.remove(); }; el.appendChild(b); }
   el.onclick = e => { if (e.target.tagName !== 'BUTTON') el.remove(); }; // タップで消せる
   $('#toasts').prepend(el); while ($('#toasts').children.length > 1) $('#toasts').lastChild.remove();
-  setTimeout(() => el.remove(), btn ? 6000 : 3800);
+  setTimeout(() => el.remove(), cls === 'ev' ? 7000 : btn ? 6000 : 3800);
 }
 function showTip(id) { const t = TIPS[id]; if (S) { (S.tipsRead = S.tipsRead || {})[id] = 1; renderTabs(); } modal(`<p class="cat">Tips ／ ${esc(t.cat)}</p><h2>${esc(t.t)}</h2><p>${esc(t.b)}</p><div class="choices"><button class="primary" data-close>閉じる</button></div>`); }
 
@@ -36,6 +36,10 @@ function modal(html, onReady) {
 function closeModal() { $('#modal').hidden = true; U.modalOpen = false; R.dirty = true; renderPanel(true); renderTop(); if (S) renderGuide(); }
 function runEvents() {
   if (U.modalOpen || !U.evq.length) return;
+  /* 選ぶことがない知らせ（政策の告知・災害の報告など）は、遊びを止めずに画面端のお知らせで出す */
+  const e0 = U.evq[0], info = !e0.choices || e0.choices.length <= 1;
+  if (info) { const now = performance.now(); if (now - (U.evToastAt || 0) < 4500) return; U.evq.shift(); U.evToastAt = now; const c = e0.choices && e0.choices[0]; if (c && c.fx) c.fx(); toast(e0.title, e0.body, 'ev'); if (e0.tip) HOOK.tip(e0.tip); D.dirtyNet = true; R.dirty = true; return; }
+  if (R.follow) return; /* 車窓モード中は、選ぶ知らせは降りるまで待つ */
   const e = U.evq.shift();
   modal(`<p class="cat">${S.month ? yearOf(S.month - 1) + '年' + ((S.month - 1) % 12 + 1) + '月' : ''}</p><h2>${esc(e.title)}</h2><p>${esc(e.body)}</p>${e.tip && U.tipsOn ? `<p><button class="ghost" id="evTip">Tips：${esc(TIPS[e.tip].t)}</button></p>` : ''}${e.choices.some(c => c.cost) ? `<p class="mute">いまの資金：${fmtMoney(S.funds)}</p>` : ''}<div class="choices">${e.choices.map((c, k) => { const no = c.cost && S.funds < c.cost; return `<button data-k="${k}" class="${k || no ? '' : 'primary'}"${no ? ' disabled' : ''}>${esc(c.t)}${no ? '（資金不足）' : ''}</button>`; }).join('')}</div>`, el => {
     el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const c = e.choices[+b.dataset.k]; closeModal(); c.fx && c.fx(); D.dirtyNet = true; R.dirty = true; renderTop(); renderPanel(true); });
@@ -145,19 +149,28 @@ function bindInput() {
 function updatePreview(x0, y0, x1, y1) {
   const t = TOOLS.find(x => x.id === U.tool); let pv = null, txt = '';
   const key = [U.tool, x0, y0, x1, y1, U.straight, U.shift].join(); if (key === U.pvKey && R.preview) return; U.pvKey = key;
-  if (t.kind === 'path') { pv = planPath(t.id, x0, y0, x1, y1, U.shift ? true : U.straight); txt = `${t.name} ${pv.cells.length}マス：${fmtMoney(pv.cost)}${pv.routed ? '（自動ルート）' : ''}${pv.ok ? '' : '<br><span class="warn">通れないマスがあります</span>'}`;
+  if (t.kind === 'path') { [x1, y1] = snapEdge(t.id, x1, y1); pv = planPath(t.id, x0, y0, x1, y1, U.shift ? true : U.straight); txt = `${t.name} ${pv.cells.length}マス：${fmtMoney(pv.cost)}${pv.routed ? '（自動ルート）' : ''}${pv.ok ? '' : '<br><span class="warn">通れないマスがあります</span>'}`;
     const br = pv.cells.filter(([x, y]) => T.water[y * W + x]).length; if (br && t.id !== 'levee') txt += `<br>うち橋 ${br}マス`;
+    if (t.id === 'rail') { const ends = [pv.cells[0], pv.cells[pv.cells.length - 1]].filter(Boolean), nbs = ends.map(([x, y]) => { const e = x === W - 1 ? 'E' : x === 0 ? 'W' : y === 0 ? 'N' : ''; return e && S.neighbors.find(n => (n.edge === 'NE' ? 'N' : n.edge) === e); }).filter(Boolean);
+      if (nbs.length) txt += `<br><b style="color:#1e8e3e">✓ ${esc(nbs.map(n => n.name).join('・'))}と直通します</b>`; }
+    if (t.id === 'road' || t.id === 'avenue') { const cs = pv.cells.map(([x, y]) => y * W + x), hall = S.facs.find(f => f.t === 'cityhall');
+      const touch = cs.some(i => S.road[i] || [1, -1, W, -W].some(o => i + o >= 0 && i + o < N && S.road[i + o])) || S.neighbors.some(nb => nb.stub && nb.stub.some(i => cs.includes(i) || [1, -1, W, -W].some(o => cs.includes(i + o)))) || (hall && cs.some(i => Math.abs(i % W - hall.x - 0.5) <= 3.5 && Math.abs(((i / W) | 0) - hall.y - 0.5) <= 3.5));
+      if (!touch && pv.cells.length) txt += '<br><span class="warn">⚠ どの道路にもつながっていません（このままでは使われません）</span>'; }
     if (t.id !== 'levee' && t.id !== 'rail') { const cs = new Set(pv.cells.map(([x, y]) => y * W + x)), hit = S.neighbors.find(nb => !nb.conn && nb.stub && nb.stub.some(i => cs.has(i) || [1, -1, W, -W].some(o => cs.has(i + o)))); if (hit) txt += `<br><b style="color:#1e8e3e">✓ ${esc(hit.name)}の道路に届きます</b>`; } }
   else if (t.kind === 'rect' && t.zone) { pv = planZone(t.zone, x0, y0, x1, y1); txt = `${t.name} ${pv.n}マス：${fmtMoney(pv.cost)}`; if (pv.cells.some(([x, y, ok]) => !ok && T.slopeP[y * W + x] > 15)) txt += '<br><span class="warn">傾斜15%超のマスは指定できません</span>';
+    { let nb = 0, np = 0; for (const [x, y, ok] of pv.cells) { const i = y * W + x; if (ok && S.zone[i] && S.zone[i] !== t.zone && S.lvl[i]) { nb++; np += ZDEF[S.zone[i]].pop[S.lvl[i]] + ZDEF[S.zone[i]].jobs[S.lvl[i]]; } }
+      if (nb) txt += `<br><span class="warn">⚠ 今ある建物 ${nb}棟を取り壊します（住む人・働く人 約${fmtN(np)}人が出ていきます）</span>`; }
     const fl = pv.cells.filter(([x, y, ok]) => ok && floodEff(y * W + x) > 0.4).length; if (fl) txt += `<br><span class="warn">⚠ 浸水しやすい ${fl}マス</span>`;
     const far = pv.cells.filter(([x, y, ok]) => ok && !nearRoad(x, y, t.zone === 6 ? 5 : 3)).length; if (far) txt += `${fl ? '・' : '<br>'}<span class="warn">${fl ? '' : '⚠ '}道路から遠い ${far}マスは建たない</span>`; }
   else if (t.kind === 'bus') { pv = planBus(x0, y0, x1, y1); txt = pv.ok ? `バス路線 ${pv.path.length}マス・停留所 ${pv.stops.length}か所：開設 ${fmtMoney(pv.cost)}` : `<span class="warn">${esc(pv.why)}</span>`; }
   else if (t.kind === 'rect') { pv = planBulldoze(x0, y0, x1, y1); txt = `撤去 ${pv.n}マス：${fmtMoney(pv.cost)}`; }
-  else if (t.kind === 'place') { const c = checkFac(t.fac, x1, y1); pv = { cells: [], fac: t.fac, x: x1, y: y1, ok: c.ok }; txt = `<b>${esc(FDEF[t.fac].name)}</b>　${c.ok ? fmtMoney(c.cost) + (FDEF[t.fac].up > 0 ? `・維持費 年${fmtMoney(FDEF[t.fac].up * 12)}` : '') : `<span class="warn">${esc(c.why)}</span>`}`;
+  else if (t.kind === 'place') { const c = checkFac(t.fac, x1, y1); pv = { cells: [], fac: t.fac, x: x1, y: y1, ok: c.ok, cost: c.ok ? c.cost : 0 }; txt = `<b>${esc(FDEF[t.fac].name)}</b>　${c.ok ? fmtMoney(c.cost) + (FDEF[t.fac].up > 0 ? `・維持費 年${fmtMoney(FDEF[t.fac].up * 12)}` : '') : `<span class="warn">${esc(c.why)}</span>`}`;
     const d = FDEF[t.fac]; if (c.ok && t.fac !== 'station' && !nearRoadRect(x1, y1, d.w, d.h)) txt += t.fac === 'cityhall' ? '<br>次に、役場の横から道路を引きます' : '<br><span class="warn">⚠ 道路から2マス以内でないと動きません</span>'; }
-  if (pv && pv.cost > S.funds) txt += '<br><span class="warn">資金が足りません</span>';
+  if (pv && pv.cost > S.funds) txt += `<br><span class="warn">資金が足りません（あと ${fmtMoney(pv.cost - Math.max(0, S.funds))}）。「財政」タブの地方債で借りられます</span>`;
   R.preview = pv; R.dirty = true; setStatus(txt);
 }
+/* 線路：地図の端から2マス以内で離したら、端まで延ばす（隣町と直通しやすく） */
+function snapEdge(id, x, y) { if (id !== 'rail') return [x, y]; if (x <= 2) x = 0; else if (x >= W - 3) x = W - 1; if (y <= 2) y = 0; return [x, y]; }
 function nearRoad(x, y, r) { for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) { if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; if (Math.abs(xx - x) + Math.abs(yy - y) <= r && S.road[yy * W + xx]) return true; } return false; }
 function nearRoadRect(x, y, w, h) { for (let yy = y - 2; yy < y + h + 2; yy++) for (let xx = x - 2; xx < x + w + 2; xx++) if (xx >= 0 && yy >= 0 && xx < W && yy < H && S.road[yy * W + xx]) return true; return false; }
 /* ---------- 取り消し ---------- */
@@ -185,7 +198,7 @@ function confirmPending() { const p = U.pending; if (!p) return; U.pending = nul
 function commit(t, x0, y0, x1, y1, plan) {
   let err = null; const before = snap();
   if (plan) err = applyBulldoze(plan);
-  else if (t.kind === 'path') err = applyPath(t.id, planPath(t.id, x0, y0, x1, y1, U.shift ? true : U.straight));
+  else if (t.kind === 'path') { [x1, y1] = snapEdge(t.id, x1, y1); err = applyPath(t.id, planPath(t.id, x0, y0, x1, y1, U.shift ? true : U.straight)); }
   else if (t.kind === 'rect' && t.zone) err = applyZone(t.zone, planZone(t.zone, x0, y0, x1, y1));
   else if (t.kind === 'bus') err = applyBus(planBus(x0, y0, x1, y1));
   else if (t.kind === 'rect') err = applyBulldoze(planBulldoze(x0, y0, x1, y1));
@@ -268,8 +281,15 @@ function nextStep() {
   if (!S.neighbors.some(n => n.conn)) return ['隣町まで道路をつなごう', linkHint(), 'road'];
   if (!S.zone.some(z => z === 1 || z === 2)) return ['住宅地を指定しよう', '道路から3マス以内をドラッグで囲むと、人が住み始めます。', 'z1'];
   if (S.funds < 0) return ['お金が足りません', `毎月の収支は${D.fin && D.fin.net < 0 ? '赤字' : '黒字'}です。「財政」タブで税率を少し上げるか、地方債を発行しましょう。使っていない道路や施設を撤去すると維持費も減ります。`, 'tab:fin'];
+  /* 困りごとは依頼・目標より先に出す（赤信号が埋もれないように） */
+  if (u.waterShort) { const dw = S.facs.find(f => (f.t === 'well' || f.t === 'waterworks') && !f.conn); return dw ? [`${FDEF[dw.t].name}が道路につながっていません`, '水が足りないのは、この水源が動いていないせいかもしれません。道路を2マス以内まで引きましょう。', 'look:' + dw.id] : ['水が足りません', `需要 ${fmtN(u.waterDem)}人分に対して供給 ${fmtN(u.water)}人分。井戸は地下水の多い（濃い青の）場所に、人口が多いなら浄水場（4万人分）を。`, t.pop > 6000 ? 'waterworks' : 'well']; }
+  if (u.wasteShort) return ['ごみが処理しきれません', '住民が怒っています。近隣タブで潮見市と「広域ごみ処理」の協定を結ぶか、清掃工場を建てましょう。', 'tab:nb'];
+  { const df = S.facs.find(f => f.t !== 'well' && f.t !== 'waterworks' && (!f.conn || (f.t === 'station' && !f.active)));
+    if (df) return [`${facName(df)}が動いていません`, df.t === 'station' ? '駅は、線路でほかの駅か隣町につながり、主要な道路網から2マス以内に道路があると開業します。' : '主要な道路網から2マス以内に道路が必要です。「見る」で場所へ移動します。', 'look:' + df.id]; }
+  if (S.approval < 35 && D.apParts) { const neg = D.apParts.filter(x => x[1] < -0.5).sort((a, b) => a[1] - b[1])[0]; if (neg) return ['支持率が下がっています', `いちばんの原因は「${neg[0]}」です。くわしくは概要タブで。`, 'tab:ov']; }
+  if (t.pop > 200 && S.funds < 20000 && !S.events.bondHint) return ['お金が少なくなってきました', `毎月の収支は ${fmtMoney(D.fin ? D.fin.net : 0)}。大きな施設や鉄道は、地方債（10年で返す借金）で建てるのが普通です。`, 'bond'];
   const rq = typeof reqNow === 'function' && reqNow();
-  if (rq && !u.waterShort && S.funds >= 0) return [`依頼 ${rq.n}/${rq.of}：${rq.R.t}`, `あと${leftText(rq.left)}・いま：${rq.R.p()}　${rq.R.from}から「${rq.R.b}」`, rq.R.tool];
+  if (rq) { const ec = reqCost(rq.R); return [`依頼 ${rq.n}/${rq.of}：${rq.R.t}`, `あと${leftText(rq.left)}・いま：${rq.R.p()}${ec ? `・費用の目安 約${fmtMoney(ec)}${ec > S.funds ? '（足りなければ地方債で）' : ''}` : ''}　${rq.R.from}から「${rq.R.b}」`, rq.R.tool]; }
   if (u.waterShort || u.waterTight || (t.pop > 500 && !S.facs.some(f => f.t === 'well' || f.t === 'waterworks') && !S.agree.water)) return ['水を確保しよう', '井戸は地下水の多い（濃い青の）場所に。道路から2マス以内に置きます。', 'well'];
   if (t.pop > 300 && !S.zone.some(z => z === 3)) return ['商業地をつくろう', '住宅の近くに商業地を。地元で買い物できると地元購買率が上がります。', 'z3'];
   if (t.pop > 400 && !S.zone.some(z => z === 5 || z === 6)) return ['働く場所をつくろう', '工業地は隣町への道路の近くが有利。農地は川沿いの肥沃な土地に。', 'z5'];
@@ -282,14 +302,22 @@ function nextStep() {
   if (D.dem.o > 0.3 && !S.zone.some((z, i) => z === 4 && !S.lvl[i])) return ['業務地をつくろう', '会社の需要があります。役場や駅の近く、地価の高い中心部に「業務」を指定すると、オフィスが建って雇用が増えます。', 'z4'];
   const m = myMissions().find(m => !S.missions[m.id]); return m ? ['つぎの目標', m.t, 'tab:ms'] : null;
 }
+function reqCost(R) {
+  if (FDEF[R.tool]) return FDEF[R.tool].cost; const tl = TOOLS.find(x => x.id === R.tool);
+  if (R.tool === 'rail') return 30 * tl.cost + 2 * FDEF.station.cost; if (R.tool === 'avenue') return 25 * tl.cost; if (R.tool === 'levee') return 12 * tl.cost; if (R.tool === 'bus') return 30000; return 0;
+}
 function renderGuide() {
-  const g = $('#guide'); const s = U.guideOff || tutOn() ? null : nextStep();
-  if (!s || s[2] === U.tool) { g.hidden = true; g.dataset.k = ''; return; } g.hidden = false;
+  const g = $('#guide'); const s = tutOn() ? null : nextStep();
+  if (!s || s[2] === U.tool || U.guideHide === s[0]) { g.hidden = true; g.dataset.k = ''; return; } g.hidden = false;
   const [title, body, act] = s; const key = title + body; if (g.dataset.k === key) return; g.dataset.k = key;
-  const lab = act.startsWith('tab:') ? 'タブを開く' : (TOOLS.find(x => x.id === act) || {}).name + 'を選ぶ';
+  const lab = act.startsWith('tab:') ? 'タブを開く' : act.startsWith('look:') ? '場所を見る' : act === 'bond' ? '20億円借りる' : (TOOLS.find(x => x.id === act) || {}).name + 'を選ぶ';
   g.innerHTML = `<div title="${esc(body)}"><b>${esc(title)}</b><span>${esc(body)}</span></div><button class="primary" id="gAct">${esc(lab)}</button><button class="ghost" id="gX" aria-label="ガイドを閉じる">×</button>`;
-  $('#gAct').onclick = () => { if (act.startsWith('tab:')) { U.tab = act.slice(4); renderTabs(); renderPanel(true); openSide(); } else setTool(act); };
-  $('#gX').onclick = () => { U.guideOff = true; g.hidden = true; };
+  $('#gAct').onclick = () => {
+    if (act.startsWith('tab:')) { U.tab = act.slice(4); renderTabs(); renderPanel(true); openSide(); }
+    else if (act.startsWith('look:')) { const f = S.facs.find(f => f.id === +act.slice(5)); if (f) { centerOn(f.x + 1, f.y + 1, Math.max(R.cam.z, 1.8)); R.sel = f.y * W + f.x; setTool(f.t === 'station' ? 'rail' : 'road'); g.dataset.k = ''; renderGuide(); } }
+    else if (act === 'bond') bondDialog();
+    else setTool(act); };
+  $('#gX').onclick = () => { U.guideHide = title; g.hidden = true; };
 }
 
 /* ---------- 上部バー ---------- */
@@ -299,7 +327,7 @@ function renderTop() {
     const ws = warnings().sort((a, b) => pri(a[0]) - pri(b[0])), n = ws.length, b = $('#wBadge'); if (b) { b.hidden = !n; b.textContent = n; }
     // 警告があるときは地図の上に⚠️を出す（情報パネルを開いているとき・チュートリアル中は出さない）
     const c = $('#warnChip'), open = document.body.classList.contains('dock') || $('#side').classList.contains('open');
-    if (c) { const show = n && !open && !tutOn(); c.hidden = !show; if (show) { const tx = `⚠️ ${ws[0][0]}${n > 1 ? `<small>ほか${n - 1}件</small>` : ''}`; if (c.dataset.t !== tx) { c.dataset.t = tx; c.innerHTML = tx; c.setAttribute('aria-label', `警告：${ws.map(x => x[0]).join('、')}`); } } } }
+    if (c) { const show = n && !open && !tutOn() && $('#guide').hidden; /* ガイドが出ているときは、そちらで困りごとを伝える */ c.hidden = !show; if (show) { const tx = `⚠️ ${ws[0][0]}${n > 1 ? `<small>ほか${n - 1}件</small>` : ''}`; if (c.dataset.t !== tx) { c.dataset.t = tx; c.innerHTML = tx; c.setAttribute('aria-label', `警告：${ws.map(x => x[0]).join('、')}`); } } } }
   $('#cityName').textContent = S.name; $('#date').textContent = `${yearOf(S.month)}年${S.month % 12 + 1}月`;
   $('#kFunds').textContent = fmtMoney(S.funds); $('#kFunds').className = 'num' + (S.funds < 0 ? ' down' : '');
   const n = D.fin ? D.fin.net : 0; $('#kNet').textContent = D.fin ? (n >= 0 ? '+' : '') + fmtMoney(n).replace('−', '-') + '/月' : ''; $('#kNet').className = 'num ' + (n >= 0 ? 'up' : 'down');
@@ -321,6 +349,12 @@ function rideFrame(now) {
   if (now - (U.rideAt || 0) > 250) { U.rideAt = now;
     const txt = `<b style="color:${L.color}">🚃 ${esc(L.name)}</b> ${s.dest ? esc(s.dest) + ' 行き' : ''}<br>${s.at ? `ただいま <b>${esc(facName(s.at))}</b>` : s.next ? `次は <b>${esc(facName(s.next))}</b>` : 'まもなく終点'}${s.at || s.next ? `<small>（1日 約${fmtN((s.at || s.next).riders || 0)}人）</small>` : ''}`;
     if (txt !== U.rideTxt) { U.rideTxt = txt; $('#rideTxt').innerHTML = txt; } }
+}
+function bondDialog() {
+  const pay = Math.round(200000 * (0.008 + Math.max(0, (D.debtRatio || 0) - 10) * 0.0005 + 0.1) / 12);
+  modal(`<h2>地方債で20億円借りますか？</h2><p>すぐに資金が20億円増えます。10年かけて、毎月およそ${fmtMoney(pay)}ずつ返します（利子を含む）。</p><p class="mute">借金が多すぎると（実質公債費比率25%超）それ以上は借りられません。いまの残高：${fmtMoney(debtTotal())}</p>
+    <div class="choices"><button class="primary" id="bOk">借りる</button><button data-close>やめる</button></div>`, el => {
+    el.querySelector('#bOk').onclick = () => { const r = issueBond(200000); closeModal(); S.events.bondHint = 1; setStatus(r ? `<span class="warn">${esc(r)}</span>` : '地方債で20億円を借りました。'); renderTop(); renderPanel(true); $('#guide').dataset.k = ''; renderGuide(); }; });
 }
 function setSpeed(s) { if (s && !U.speed) U.last = performance.now(); if (!s && U.speed) U.prevSpeed = U.speed; U.speed = s; document.querySelectorAll('.speed button').forEach(b => b.classList.toggle('on', +b.dataset.sp === s)); }
 
@@ -596,7 +630,7 @@ function legacyDialog(n0, back, bindBack) {
 function startLegacy(seed, name, diff) {
   modal('<h2>街を用意しています…</h2><p>道路と家を並べています。</p>', () => { });
   setTimeout(() => { const L = genLegacy(seed, name, diff); closeModal(); $('#title').hidden = true;
-    U.undo = []; updUndo(); U.guideOff = false; afterLoad(); centerOnHall(); setSpeed(0); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = ''; setTool('inspect');
+    U.undo = []; updUndo(); U.guideHide = null; afterLoad(); centerOnHall(); setSpeed(0); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = ''; setTool('inspect');
     const q = S.req, R0 = REQS[q.list[0]];
     modal(`<p class="cat">${esc(L.n)}</p><h2>${esc(S.name)}の首長になりました</h2><p>${esc(L.d)}</p>
       <div class="stats" style="margin:8px 0"><div class="stat"><span>人口</span><b class="num">${fmtN(D.tot.pop)}人</b></div><div class="stat"><span>資金</span><b class="num">${fmtMoney(S.funds)}</b></div><div class="stat"><span>失業率</span><b class="num">${pct(D.flow.unempRate)}</b></div></div>
@@ -607,7 +641,7 @@ function startLegacy(seed, name, diff) {
 }
 function landHint() { if (!isPortraitPhone()) return; try { if (sessionStorage.getItem('zk-land')) return; sessionStorage.setItem('zk-land', 1); } catch (e) { } toast('横画面がおすすめです', 'スマホを横にすると、地図を広く見ながら遊べます。'); }
 function startNew(seed, name, diff, tut, theme) {
-  newState(seed, name, undefined, diff, theme); U.undo = []; updUndo(); U.guideOff = false; afterLoad(); const r = T.riverPath[Math.floor(T.riverPath.length * 0.55)]; centerOn(r % W, (r / W) | 0, fitZoom() * 1.6);
+  newState(seed, name, undefined, diff, theme); U.undo = []; updUndo(); U.guideHide = null; afterLoad(); const r = T.riverPath[Math.floor(T.riverPath.length * 0.55)]; centerOn(r % W, (r / W) | 0, fitZoom() * 1.6);
   S.tut = tut ? 0 : -1; setSpeed(tut ? 0 : 1); if (!tut) HOOK.tip('start'); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = '';
   setTool('inspect'); landHint();
 }

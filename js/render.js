@@ -365,7 +365,7 @@ function trainState(L, k) {
   return { p, dir, x, y, at: at && at.f, next: nx && nx.f, dest: ext ? ext.name : end && facName(end.f) };
 }
 function trainHit(wx, wy) {
-  if (!D.lines) return null; let best = null, bd = TS * 1.3;
+  if (!D.lines) return null; let best = null, bd = Math.max(TS * 1.3, 34 / R.cam.z); /* 指でも当たるよう、画面上で約34pxの範囲 */
   for (const L of D.lines) { if (!L.path || L.path.length < 3 || !L.stations.some(f => f.active)) continue;
     for (let k = 0; k < trainCount(L); k++) { const s = trainState(L, k);
       for (let c = 0; c < 3; c++) { const [x, y] = pathXY(L.path, s.p - s.dir * c * 0.95), d = Math.hypot(x - wx, y - wy); if (d < bd) { bd = d; best = { id: L.id, k }; } } } }

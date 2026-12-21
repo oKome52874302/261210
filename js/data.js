@@ -32,7 +32,7 @@ const FDEF = {
   waterworks: { name: '浄水場', w: 2, h: 2, cost: 150000, up: 500, jobs: 20, sym: 'water', water: 40000, desc: '川に接して建てる。4万人分の給水。', need: 'river' },
   sewage: { name: '下水処理場', w: 2, h: 2, cost: 180000, up: 600, jobs: 20, sym: 'sewage', sewer: 50000, desc: '川か海に接して建てる。下流の水質を守る。', need: 'water' },
   garbage: { name: '清掃工場', w: 2, h: 2, cost: 120000, up: 500, jobs: 25, sym: 'garbage', waste: 40000, pol: 0.6, desc: '4万人分のごみ処理。周囲を少し汚染。' },
-  station: { name: '駅', w: 1, h: 1, cost: 40000, up: 100, jobs: 10, sym: 'station', serv: 'station', r: 8, desc: '鉄道の上に置く。半径400mの地価が上がり車が減る。鉄道が隣町まで届くと通勤圏が広がる。', need: 'rail' },
+  station: { name: '駅', w: 1, h: 1, cost: 25000, up: 100, jobs: 10, sym: 'station', serv: 'station', r: 8, desc: '鉄道の上に置く。半径400mの地価が上がり車が減る。鉄道が隣町まで届くと通勤圏が広がる。', need: 'rail' },
   michinoeki: { name: '道の駅', w: 1, h: 1, cost: 30000, up: 100, jobs: 25, sym: 'michi', desc: '道路沿いに。外からの買い物客・観光客を呼ぶ。', need: 'road' },
   solar: { name: 'メガソーラー', w: 2, h: 2, cost: 50000, up: 15, jobs: 2, sym: 'solar', power: 120, desc: '売電と固定資産税で毎月約120万円の収入（維持費を引いて約105万円）。' },
   thermal: { name: '火力発電所', w: 3, h: 3, cost: 450000, up: 1800, jobs: 70, sym: 'thermal', power: 3800, pol: 1.4, desc: '電源立地交付金と固定資産税で大きな収入。ただし強い汚染。' },

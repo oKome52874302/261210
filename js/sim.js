@@ -336,8 +336,9 @@ function grow() {
     let tgt = (ch && D.accDist[i] <= (z === 6 ? 5 : 3)) ? targetLevel(z, i) : 0;
     if (u.waterShort && z <= 5) tgt = Math.min(tgt, l);
     if (l < tgt && dem > 0.02) { if (rnd() < (0.05 + 0.3 * dem) * (S.month < 36 ? 0.5 : 1) * (u.waterTight && z <= 5 ? 0.5 : 1)) { if (!S.lvl[i]) { S.born[i] = S.month || 1; ensureTown(i); } S.lvl[i]++; S.cleared[i] = 1; built++; } }
-    else if (l > tgt) { if (rnd() < 0.06) S.lvl[i]--; }
-    else if (l > 0 && dem < -0.35) { if (rnd() < 0.04 * -dem) S.lvl[i]--; }
+    /* 減るときはゆっくり（1段だけ上回る建物はほとんど壊れない）：数か月で人口が乱高下しないように */
+    else if (l > tgt) { if (rnd() < (l - tgt >= 2 ? 0.035 : 0.01)) S.lvl[i]--; }
+    else if (l > 0 && dem < -0.35) { if (rnd() < 0.012 * -dem) S.lvl[i]--; }
     if (S.lvl[i] > 0 && u.waterShort && z <= 5 && rnd() < 0.02 * (1 - u.waterRatio)) S.lvl[i]--;
   }
   return built;
