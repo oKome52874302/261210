@@ -513,7 +513,15 @@ function nearestNeighbor() {
   for (const nb of S.neighbors) { if (!nb.stub) continue; const e = nb.stub[2], d = Math.hypot(e % W - h.x, ((e / W) | 0) - h.y); if (!best || d < best.d) best = { nb, d: Math.round(d), x: e % W, y: (e / W) | 0 }; }
   return best;
 }
+function hamletTarget() { /* チュートリアル②：まだつながっていない最初の集落の道の端 */
+  if (S.hamlet == null || !hasHall() || D.mainComp < 0 || D.accDist[S.hamlet] === 0 || !(S.tut >= 0 && S.tut <= 2)) return null;
+  const h = S.facs.find(f => f.t === 'cityhall'), y = (S.hamlet / W) | 0, x = S.hamlet % W, ex = h.x < x ? x - 5 : x + 5; return { x: ex, y }; }
 function drawLinkTargets(g, cam) {
+  const hm = hamletTarget(); if (hm && R.ls <= 1) { const still = matchMedia('(prefers-reduced-motion: reduce)').matches, t = still ? 0.4 : (performance.now() % 1500) / 1500, sx = (hm.x * TS + TS / 2 - cam.x) * cam.z, sy = (hm.y * TS + TS / 2 - cam.y) * cam.z;
+    g.strokeStyle = `rgba(255,109,0,${(1 - t) * 0.9})`; g.lineWidth = 3; g.beginPath(); g.arc(sx, sy, 8 + t * 16, 0, 7); g.stroke();
+    g.fillStyle = '#ff6d00'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, 7, 0, 7); g.fill(); g.stroke();
+    const txt = '集落の道はここ', tw = (g.font = '700 13px "BIZ UDPGothic",sans-serif', g.measureText(txt).width + 16), bx = clamp(sx - tw / 2, 6, R.vw - tw - 6), by = clamp(sy + 18, 6, R.vh - 32);
+    g.fillStyle = '#ff6d00'; g.beginPath(); g.roundRect(bx, by, tw, 26, 13); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(txt, bx + 8, by + 14); return !still; }
   if (R.ls > 1 || !hasHall() || S.neighbors.some(n => n.conn)) return false;
   const near = nearestNeighbor(), still = matchMedia('(prefers-reduced-motion: reduce)').matches, t = still ? 0.4 : (performance.now() % 1500) / 1500;
   for (const nb of S.neighbors) { if (!nb.stub) continue; const e = nb.stub[2], sx = ((e % W) * TS + TS / 2 - cam.x) * cam.z, sy = (((e / W) | 0) * TS + TS / 2 - cam.y) * cam.z, main = near && near.nb === nb;

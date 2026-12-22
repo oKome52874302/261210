@@ -220,19 +220,53 @@ function hoverInfo(i) {
 const riskWord = v => v > 0.6 ? '高い' : v > 0.3 ? 'あり' : v > 0.05 ? '低い' : 'ほぼなし';
 
 /* ---------- チュートリアル ---------- */
+/* ---------- チュートリアル：役場の職員「ミナト」と会話しながら進める（RPGのはじまり風） ----------
+   say：ミナトのせりふ（順に表示。最後のせりふで操作のボタンが出る）。ok：できたときのひとこと（次のステップの最初に言う） */
+const GUIDE_NAME = 'ミナト';
+const hamFar = () => { const h = S.facs.find(f => f.t === 'cityhall'); return !h || S.hamlet == null || Math.hypot(h.x - S.hamlet % W, h.y - ((S.hamlet / W) | 0)) > 22; };
+const hamName = () => { const i = S.hamlet; return i != null && D.townOf && D.townOf[i] >= 0 ? townName(S.towns[D.townOf[i]]) : 'この集落'; };
 const TUT = [
-  { t: 'ようこそ「ゼロからの街」へ', b: '何もない土地に道路を引き、家を建てると、地図に町名やお店が増えていきます。ドラッグで地図を動かし、ホイールやピンチで拡大・縮小できます。', next: true },
-  { t: '① 役場を建てる', b: '「役場」を選ぶと、建てやすい場所が緑で表示されます。濃い緑のところをタップし、下に出る「✅ 決定」を押します。', tool: 'cityhall', done: () => hasHall() },
-  { t: '② 役場に道路をつなぐ', b: '「道路」を選び、役場のすぐ横からドラッグして道路を引き、「✅ 決定」を押します。やり直すときは「❌ やめる」。', tool: 'road', done: () => D.mainComp >= 0 },
-  { t: '③ 隣町までつなぐ', b: () => linkHint() + 'どれか1つの町とつながればOK。隣町は通勤や買い物の行き先になります。', look: true, tool: 'road', done: () => S.neighbors.some(n => n.conn) },
-  { t: '④ 住宅地をつくる', b: '「住宅(低)」を選び、道路沿いをドラッグで囲んで「✅ 決定」。道路から3マス以内でないと家は建ちません。', tool: 'z1', done: () => S.zone.some(z => z === 1) },
-  { t: '⑤ 時間を進める', b: '上の ▶ を押すと月日が進み、家が建ち始めます。人口が50人になるまで待ちましょう。', target: '.speed', done: () => D.tot.pop >= 50 },
-  { t: '⑥ 地図に名前が生まれる', b: '人が住むと町ができ、町名と丁目が地図に描かれます。名前は地形と時代で変わります（川沿いは「〜瀬」、高台は「〜台」、後から開発した郊外は「〜が丘」など）。拡大して見てみましょう。', next: true },
-  { t: '⑦ 名前を変えてみる', b: '「調べる」で家のあるマスをタップし、右側の「名前を変える」から好きな町名にできます。', tool: 'inspect', done: () => Object.keys(S.names).length > 0, skip: true },
-  { t: '⑧ 水を確保する', b: '人が増えると水が要ります。「井戸」を地下水の多い（濃い青の）場所の、道路の近くに置きます。', tool: 'well', done: () => S.facs.some(f => f.t === 'well' || f.t === 'waterworks') || S.agree.water },
-  { t: '⑨ お店とバス', b: '住宅の近くに「商業」を指定するとお店が出ます。人が増えたら「バス路線」を道路の上でドラッグ。停留所と路線が地図に描かれ、沿線の地価が上がります。', next: true },
-  { t: 'あとは自由に！', b: 'メニューの「地図を画像にする」で、方位と縮尺の入った地図として保存できます。「目標」タブには、まちの年表がたまっていきます。', target: '#menuBtn', next: true },
+  { t: 'はじまり', scene: true, next: true, say: () => [
+    '……あっ！ 来てくださったんですね、新しい首長さん！',
+    `わたしは${GUIDE_NAME}。この「${S.name}」の、ただひとりの役場職員です。……役場は、まだないんですけどね。`,
+    `いまあるのは、川の近くの「${hamName()}」という小さな集落だけ。家が十数軒と、畑が少し。`,
+    'でも、土地は広いし、川も、遠くには隣の町もあります。',
+    'いつか、この場所を「地図に載るような街」にしたいんです。いっしょに、はじめてくれますか？'] },
+  { t: '① 役場を建てる', tool: 'cityhall', done: () => hasHall(), ok: 'やった……！ わたしたちの役場です！',
+    say: ['まずは、街の顔になる「役場」を建てましょう。', '「役場」を選ぶと、建てやすい平らな場所が緑色になります。集落のそばの、濃い緑のところがおすすめです。', '場所をタップして、下に出る「✅ 決定」を押してください。'] },
+  { t: '② 役場と集落を道でつなぐ', tool: 'road', lookHam: true, done: () => D.mainComp >= 0 && (S.hamlet == null || D.accDist[S.hamlet] === 0 || hamFar()), ok: 'これで集落のみなさんも、役場に来られますね。',
+    say: () => [`次は道です。役場のすぐ横から、${hamName()}の道までドラッグしてつなぎましょう。`, '集落の道の端は、オレンジの丸で光っています。見失ったら「集落を見る」を押してください。', '「道路」を選んで、引きたいところをなぞって「✅ 決定」。まちがえたら「❌ やめる」で大丈夫です。'] },
+  { t: '③ 隣町までつなぐ', tool: 'road', look: true, done: () => S.neighbors.some(n => n.conn), ok: () => `${(S.neighbors.find(n => n.conn) || {}).name || '隣町'}とつながった！ これで外から人も物もやってきます。`,
+    say: () => ['この街だけでは、働く場所も買い物する場所も足りません。隣の町とつながりましょう。', linkHint(), 'いちばん近い町ひとつで大丈夫。オレンジの丸まで届くと「✓ 届きます」と出ます。'] },
+  { t: '④ 住宅地を広げる', tool: 'z1', done: () => S.zone.some((z, i) => z === 1 && !S.lvl[i]), ok: '区画ができました！ 次は、人が来るのを待ちましょう。',
+    say: ['道ができたので、住む人を呼びましょう。', '「住宅(低)」を選んで、道路沿いをドラッグで囲みます。道路から3マス以内でないと家は建ちません。'] },
+  { t: '⑤ 時間を進める', target: '.speed', done: () => D.tot.pop >= (S.hamletPop || 0) + 60, ok: '見てください、家が建ちはじめました！',
+    say: () => ['準備ができたら、上の ▶ で時間を進めます。', `人口が${fmtN((S.hamletPop || 0) + 60)}人になるまで、のんびり見ていてください。地図に家が増えていきます。`] },
+  { t: '⑥ 地図に名前が生まれる', next: true, say: ['人が住むと「町」が生まれて、町名と丁目が地図に描かれていきます。', '川沿いは「〜瀬」、高台は「〜台」、あとから開いた郊外は「〜が丘」……地形と時代で名前が変わるんですよ。'] },
+  { t: '⑦ 名前を変えてみる', tool: 'inspect', skip: true, done: () => Object.keys(S.names).some(k => !/^f\d/.test(k)), ok: 'すてきな名前！ 住民のみなさんも気に入ると思います。',
+    say: ['名前は、首長さんが自由に変えられます。', '「調べる」で家のあるマスをタップして、右側の「名前を変える」から。気に入らなければ、あとでやっても大丈夫です。'] },
+  { t: '⑧ 水を確保する', tool: 'well', done: () => S.facs.some(f => (f.t === 'well' || f.t === 'waterworks') && f.conn) || S.agree.water, ok: 'これで蛇口から水が出ます。ひと安心……！',
+    say: ['人が増えると、水が足りなくなります。', '「井戸」を、地下水の多い（濃い青の）場所に置きましょう。道路から2マス以内でないと動かないので注意です。'] },
+  { t: '⑨ 働く場所をつくる', tool: 'z5', done: () => S.zone.some(z => z === 3 || z === 5), ok: 'これで「仕事がない」と言われずにすみそうです。',
+    say: ['住む人ばかりで仕事がないと、みんな困ってしまいます。', '「工業」を、隣町へ出る道路の近くに指定しましょう。お店がほしければ「商業」を住宅のそばに。'] },
+  { t: 'あとは自由に！', target: '#menuBtn', next: true, say: () => [
+    'ここまでくれば、もう立派な「街のはじまり」です！',
+    '困ったことがあると、上のガイドや「⚠️」で知らせます。「まちの声」タブでは、住民のつぶやきも聞けますよ。',
+    '鉄道を引いたり、夜景にしたり、地図を画像にして友達に見せたり……あとは首長さんの自由です。',
+    `これからよろしくお願いしますね。${S.name}の未来は、あなたしだいです！`] },
 ];
+function guideFace(mood) {
+  /* ミナトの顔（シンプルなSVG）。mood：'smile' でうれしい顔 */
+  const m = mood === 'smile' ? '<path d="M25 41 q7 7 14 0" stroke="#5a2e1a" stroke-width="2.4" fill="#fff" stroke-linecap="round"/>' : '<path d="M26 42 q6 3 12 0" stroke="#5a2e1a" stroke-width="2.4" fill="none" stroke-linecap="round"/>';
+  return `<svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true"><circle cx="32" cy="32" r="31" fill="#dceefc"/><path d="M10 64 q22 -22 44 0z" fill="#2f6db5"/><path d="M27 50 h10 v6 h-10z" fill="#ffe0c7"/>
+    <circle cx="32" cy="32" r="16" fill="#ffe0c7"/><path d="M15 31 q0 -18 17 -18 q17 0 17 18 q-4 -10 -12 -11 q-6 6 -20 5 z" fill="#4a2c1d"/><circle cx="26" cy="33" r="2.3" fill="#2b1a10"/><circle cx="38" cy="33" r="2.3" fill="#2b1a10"/>
+    <circle cx="22" cy="38" r="2.6" fill="#ffb3a7" opacity=".7"/><circle cx="42" cy="38" r="2.6" fill="#ffb3a7" opacity=".7"/>${m}<rect x="40" y="52" width="13" height="7" rx="2" fill="#fff"/><text x="46.5" y="57.6" font-size="5" text-anchor="middle" fill="#2f6db5" font-weight="700">役場</text></svg>`;
+}
+function tutLines() { const st = TUT[S.tut], L = typeof st.say === 'function' ? st.say() : st.say.slice(); const pv = TUT[S.tut - 1]; if (pv && pv.ok && U.tutDone === S.tut - 1) L.unshift(typeof pv.ok === 'function' ? pv.ok() : pv.ok); return L; }
+/* せりふを1文字ずつ表示（「視差効果を減らす」ならすぐ全部） */
+function typeLine(p, txt) { finishType(); if (!p) return; if (matchMedia('(prefers-reduced-motion: reduce)').matches) { p.textContent = txt; return; }
+  let k = 0; U.typing = { p, txt, id: setInterval(() => { k += 2; p.textContent = txt.slice(0, k); if (k >= txt.length) finishType(); }, 28) }; }
+function finishType() { const t = U.typing; if (!t) return; clearInterval(t.id); t.p.textContent = t.txt; U.typing = null; }
 function tutOn() { return S && S.tut >= 0 && S.tut < TUT.length; }
 function syncWarnChip() { const c = $('#warnChip'); if (c && tutOn()) c.hidden = true; }
 function renderTut() {
@@ -240,20 +274,26 @@ function renderTut() {
   const el = $('#tut'); document.querySelectorAll('.tut-hl').forEach(e => e.classList.remove('tut-hl'));
   document.body.classList.toggle('tutoring', tutOn());
   if (!tutOn()) { el.hidden = true; return; }
-  const st = TUT[S.tut]; el.hidden = false; $('#guide').hidden = true;
-  const tool = st.tool && TOOLS.find(x => x.id === st.tool), mini = !U.tutOpen && ((st.tool && U.tool === st.tool) || (isPhone() && U.tutSeen === S.tut && !st.next) || (matchMedia('(max-width:900px)').matches && $('#side').classList.contains('open'))), key = S.tut + (mini ? 'm' : '');
+  const st = TUT[S.tut]; el.hidden = false; $('#guide').hidden = true; if (U.tutLineFor !== S.tut) { U.tutLineFor = S.tut; U.tutLine = 0; }
+  const tool = st.tool && TOOLS.find(x => x.id === st.tool), mini = !U.tutOpen && ((st.tool && U.tool === st.tool) || (isPhone() && U.tutSeen === S.tut && !st.next) || (matchMedia('(max-width:900px)').matches && $('#side').classList.contains('open'))), key = S.tut + (mini ? 'm' : 'l' + (U.tutLine || 0));
   el.classList.toggle('mini', mini);
   if (el.dataset.k !== key) {
     el.dataset.k = key;
-    if (mini) { el.innerHTML = `<span class="tp">${S.tut + 1}/${TUT.length}</span><b>${esc(st.t)}</b>${st.look ? '<button class="ghost" id="tLook2">つなぐ先</button>' : ''}<button class="ghost" id="tOpen" aria-label="説明を開く">説明</button>`; if (st.look) el.querySelector('#tLook2').onclick = lookLink; el.querySelector('#tOpen').onclick = () => { U.tutOpen = true; el.dataset.k = ''; renderTut(); }; }
-    else el.innerHTML = `<div class="tp">${S.tut + 1} / ${TUT.length}</div><b>${esc(st.t)}</b><p>${esc(typeof st.b === 'function' ? st.b() : st.b)}</p><div class="tb">${st.look ? '<button id="tLook">つなぐ先を見る</button>' : ''}${(st.tool && U.tool === st.tool) || U.tutOpen ? '<button id="tMin">たたむ</button>' : ''}
-      ${tool && U.tool !== st.tool ? `<button class="primary" id="tGo">${esc(tool.name)}を選ぶ</button>` : ''}${st.next ? `<button class="primary" id="tNext">${S.tut === TUT.length - 1 ? 'はじめる' : '次へ'}</button>` : ''}${st.skip ? '<button id="tSkip">あとでやる</button>' : ''}
-      <button class="ghost" id="tEnd">チュートリアルを終える</button></div>`;
+    if (mini) { el.innerHTML = `<span class="tp">${S.tut ? `${S.tut}/${TUT.length - 1}` : ""}</span><b>${esc(st.t)}</b>${st.look ? '<button class="ghost" id="tLook2">つなぐ先</button>' : ''}${st.lookHam ? '<button class="ghost" id="tHam2">集落</button>' : ''}<button class="ghost" id="tOpen" aria-label="説明を開く">説明</button>`; if (st.look) el.querySelector('#tLook2').onclick = lookLink; if (st.lookHam) el.querySelector('#tHam2').onclick = lookHam; el.querySelector('#tOpen').onclick = () => { U.tutOpen = true; el.dataset.k = ''; renderTut(); }; }
+    else { const lines = tutLines(), li = Math.min(U.tutLine || 0, lines.length - 1), last = li === lines.length - 1, happy = /！|やった|すてき|安心/.test(lines[li]);
+      el.innerHTML = `<div class="vn" id="vnBox" role="button" tabindex="0" aria-label="${last ? '' : 'つづきを読む'}"><div class="face">${guideFace(happy ? 'smile' : '')}</div><div class="vtxt"><span class="vname">${GUIDE_NAME}<small>${S.tut ? `${S.tut} / ${TUT.length - 1}　${esc(st.t)}` : ''}</small></span><p id="vLine"></p>${last ? '' : '<span class="vmore" aria-hidden="true">▼</span>'}</div></div>
+      ${last ? `<div class="tb">${st.look ? '<button id="tLook">つなぐ先を見る</button>' : ''}${st.lookHam ? '<button id="tHam">集落を見る</button>' : ''}${(st.tool && U.tool === st.tool) || U.tutOpen ? '<button id="tMin">たたむ</button>' : ''}
+      ${tool && U.tool !== st.tool ? `<button class="primary" id="tGo">${esc(tool.name)}を選ぶ</button>` : ''}${st.next ? `<button class="primary" id="tNext">${S.tut === TUT.length - 1 ? 'はじめる！' : S.tut === 0 ? 'まかせて！' : 'なるほど'}</button>` : ''}${st.skip ? '<button id="tSkip">あとでやる</button>' : ''}
+      <button class="ghost" id="tEnd">チュートリアルを終える</button></div>` : `<div class="tb"><button class="ghost" id="tEnd">スキップ</button></div>`}`;
+      typeLine(el.querySelector('#vLine'), lines[li]);
+      const adv = () => { if (U.typing) { finishType(); return; } if (!last) { U.tutLine = li + 1; el.dataset.k = ''; renderTut(); } };
+      el.querySelector('#vnBox').onclick = adv; el.querySelector('#vnBox').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); adv(); } }; }
+    el.classList.toggle('scene', !!st.scene && !mini); document.body.classList.toggle('tutScene', !!st.scene && !mini);
     const b = (id, fn) => { const e = el.querySelector(id); if (e) e.onclick = fn; };
-    b('#tLook', lookLink);
-    b('#tGo', () => { U.tutOpen = false; setTool(st.tool); el.dataset.k = ''; renderTut(); }); b('#tNext', tutNext); b('#tSkip', tutNext);
+    b('#tLook', lookLink); b('#tHam', lookHam);
+    b('#tGo', () => { U.tutOpen = false; setTool(st.tool); el.dataset.k = ''; renderTut(); }); b('#tNext', tutNext); b('#tSkip', () => { U.skipOk = true; tutNext(); });
     b('#tMin', () => { U.tutOpen = false; U.tutSeen = S.tut; el.dataset.k = ''; renderTut(); });
-    b('#tEnd', () => { S.tut = -1; try { localStorage.setItem('zk-tut', '1'); } catch (e) { } renderTut(); renderGuide(); });
+    b('#tEnd', () => { S.tut = -1; document.body.classList.remove('tutScene'); try { localStorage.setItem('zk-tut', '1'); } catch (e) { } renderTut(); renderGuide(); });
   }
   const tgt = st.tool ? document.querySelector(`.tool[data-tool="${st.tool}"]`) : st.target ? document.querySelector(st.target) : null;
   if (tgt && !(st.tool && U.tool === st.tool)) { tgt.classList.add('tut-hl'); if (!U.tutScrolled) { U.tutScrolled = 1; tgt.scrollIntoView({ block: 'nearest', inline: 'center' }); } }
@@ -267,17 +307,20 @@ function jobAdvice() { const d = D.dem, a = [];
 function linkHint() { const n = nearestNeighbor(); if (!n) return '地図の端から出ている短い道路の先（オレンジの丸）まで、役場からの道路をドラッグして「✅ 決定」。';
   const dir = { E: '右（東）', W: '左（西）', N: '上（北）', NE: '右上（北東）' }[n.nb.edge] || '';
   return `地図の${dir}の端、「${n.nb.name}」の札のそばに短い道路があり、その先がオレンジの丸で点滅しています。役場からの道路を、その丸までドラッグして「✅ 決定」（いちばん近いのは${n.nb.name}・約${n.d}マス）。`; }
+function lookHam() { const h = S.facs.find(f => f.t === 'cityhall'); if (S.hamlet == null) return; const x = S.hamlet % W, y = (S.hamlet / W) | 0; if (!h) { centerOn(x, y, fitZoom() * 2.6); return; }
+  const w = Math.abs(x - h.x) + 14, hh = Math.abs(y - h.y) + 10, z = clamp(Math.min(R.vw / (w * TS), R.vh / (hh * TS)) * 0.6, 0.3, 2.2); centerOn((x + h.x) / 2, (y + h.y) / 2 + 30 / (z * TS), z); U.tutOpen = false; $('#tut').dataset.k = ''; renderTut(); }
 function lookLink() { const n = nearestNeighbor(), h = S.facs.find(f => f.t === 'cityhall'); if (!n || !h) return;
   const w = Math.abs(n.x - h.x) + 8, hh = Math.abs(n.y - h.y) + 8, z = clamp(Math.min(R.vw / (w * TS), R.vh / (hh * TS)) * 0.56, 0.25, 1.6); centerOn((n.x + h.x) / 2, (n.y + h.y) / 2 - 24 / (z * TS), z); /* 上のガイドとボタンに隠れないよう少し下げる */ U.tutOpen = false; $('#tut').dataset.k = ''; renderTut(); }
-function tutNext() { S.tut++; U.tutScrolled = 0; U.tutOpen = false; if (S.tut >= TUT.length) { S.tut = -1; try { localStorage.setItem('zk-tut', '1'); } catch (e) { } } $('#tut').dataset.k = ''; renderTut(); renderGuide();
-  if (tutOn() && TUT[S.tut].look) setTimeout(lookLink, 400); } // ③に入ったら、役場とつなぐ先が1画面に入るよう自動で地図を動かす
+function tutNext() { U.tutDone = U.skipOk ? -1 : S.tut; U.skipOk = false; S.tut++; U.tutScrolled = 0; U.tutOpen = false; if (S.tut >= TUT.length) { S.tut = -1; try { localStorage.setItem('zk-tut', '1'); } catch (e) { } } $('#tut').dataset.k = ''; renderTut(); renderGuide();
+  if (tutOn() && TUT[S.tut].look) setTimeout(lookLink, 400); if (tutOn() && TUT[S.tut].lookHam) setTimeout(lookHam, 400); } // ③に入ったら、役場とつなぐ先が1画面に入るよう自動で地図を動かす
 function tutCheck() { if (!tutOn()) return; const st = TUT[S.tut]; if (st.done && st.done()) { setStatus(`<b>できました！</b>　${esc(st.t.replace(/^[①-⑨]\s*/, ''))}`); tutNext(); } }
 
 /* ---------- 次にやること ---------- */
 function nextStep() {
   const t = D.tot, u = D.util;
-  if (!hasHall()) return ['役場を建てよう', '平らで浸水しにくい場所が濃い緑で表示されます。2×2マスです。', 'cityhall'];
+  if (!hasHall()) return ['役場を建てよう', `最初の集落のそばの、平らで浸水しにくい場所（濃い緑）がおすすめです。2×2マスです。`, 'cityhall'];
   if (D.mainComp < 0) return ['役場に道路をつなごう', '役場の2マス以内から道路を引き始めます。', 'road'];
+  if (S.hamlet != null && D.accDist[S.hamlet] !== 0 && !hamFar() && S.month < 120) return ['役場と集落を道でつなごう', '役場からの道路を、最初の集落の道までつなぐと、集落の人も街の一員になります。', 'road'];
   if (!S.neighbors.some(n => n.conn)) return ['隣町まで道路をつなごう', linkHint(), 'road'];
   if (!S.zone.some(z => z === 1 || z === 2)) return ['住宅地を指定しよう', '道路から3マス以内をドラッグで囲むと、人が住み始めます。', 'z1'];
   if (S.funds < 0) return ['お金が足りません', `毎月の収支は${D.fin && D.fin.net < 0 ? '赤字' : '黒字'}です。「財政」タブで税率を少し上げるか、地方債を発行しましょう。使っていない道路や施設を撤去すると維持費も減ります。`, 'tab:fin'];
@@ -663,7 +706,7 @@ function startLegacy(seed, name, diff, lim) {
 }
 function landHint() { if (!isPortraitPhone()) return; try { if (sessionStorage.getItem('zk-land')) return; sessionStorage.setItem('zk-land', 1); } catch (e) { } toast('横画面がおすすめです', 'スマホを横にすると、地図を広く見ながら遊べます。'); }
 function startNew(seed, name, diff, tut, theme) {
-  newState(seed, name, undefined, diff, theme); U.undo = []; updUndo(); U.guideHide = null; afterLoad(); const r = T.riverPath[Math.floor(T.riverPath.length * 0.55)]; centerOn(r % W, (r / W) | 0, fitZoom() * 1.6);
+  newState(seed, name, undefined, diff, theme); seedHamlet(); rebuildNetwork(); recomputeTotals(); U.undo = []; updUndo(); U.guideHide = null; afterLoad(); const r = S.hamlet != null ? S.hamlet : T.riverPath[Math.floor(T.riverPath.length * 0.55)]; centerOn(r % W + 2, (r / W) | 0, fitZoom() * (S.hamlet != null ? 2.6 : 1.6));
   S.tut = tut ? 0 : -1; setSpeed(tut ? 0 : 1); if (!tut) HOOK.tip('start'); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = '';
   setTool('inspect'); landHint();
 }

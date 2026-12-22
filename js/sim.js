@@ -337,6 +337,8 @@ function grow() {
   for (let i = 0; i < N; i++) {
     const z = S.zone[i]; if (!z) continue;
     const l = S.lvl[i], k = zKey(z), dem = D.dem[k];
+    if (l > 0 && (!ch || D.accDist[i] > 5) && S.hamlet != null && Math.abs(i % W - S.hamlet % W) <= 5 && Math.abs(((i / W) | 0) - ((S.hamlet / W) | 0)) <= 3) continue; /* 最初の集落は、役場とつながるまでそのまま残る */
+    if (!ch && l > 0) continue;
     let tgt = (ch && D.accDist[i] <= (z === 6 ? 5 : 3)) ? targetLevel(z, i) : 0;
     if (u.waterShort && z <= 5) tgt = Math.min(tgt, l);
     if (l < tgt && dem > 0.02) { if (rnd() < (0.05 + 0.3 * dem) * (S.month < 36 ? 0.5 : 1) * (u.waterTight && z <= 5 ? 0.5 : 1)) { if (!S.lvl[i]) { S.born[i] = S.month || 1; ensureTown(i); } S.lvl[i]++; S.cleared[i] = 1; built++; } }
@@ -539,6 +541,25 @@ function checkMissions() {
     th_tour: S.facs.some(f => f.t === 'michinoeki' && f.conn) && S.facs.filter(f => (f.t === 'park' || f.t === 'bigpark') && f.conn).length >= 3, th_rail: S.facs.filter(f => f.t === 'station' && f.active).length >= 3,
   };
   for (const m of myMissions()) if (!S.missions[m.id] && chk[m.id]) { S.missions[m.id] = S.month + 1; S.funds += m.r; HOOK.toast('達成: ' + m.t, m.r ? `国・県の補助金 ${fmtMoney(m.r)} を受け取った` : 'つぎの目標へ'); }
+}
+
+/* ---------- 最初の集落：「ゼロから」でも、川の近くの平地に家が十数軒ある ---------- */
+function seedHamlet(lv = 0) {
+  const SL = [7, 10, 14, 20][lv], FL = [0.3, 0.45, 0.6, 0.8][lv];
+  const ok = i => !T.water[i] && T.slopeP[i] < SL && floodEff(i) < FL && !S.road[i] && !S.rail[i] && !S.zone[i];
+  let best = null, bs = -1;
+  for (let y = 14; y < H - 16; y++) for (let x = 16; x < W - 18; x++) {
+    let good = true, sc = 0;
+    for (let yy = y - 1; yy <= y + 3 && good; yy++) for (let xx = x - 5; xx <= x + 5; xx++) { const i = yy * W + xx; if (!ok(i)) { good = false; break; } sc += (1 - T.slopeP[i] / 8) * (1 - floodEff(i)); }
+    if (!good) continue; for (let yy = y - 4; yy <= y - 2 && good; yy++) for (let xx = x + 6; xx <= x + 8; xx++) if (!ok(yy * W + xx)) good = false; /* 役場を建てる余地 */
+    if (!good) continue; sc *= (T.dRiver[y * W + x] < 16 ? 1.25 : 1) * (1 - Math.hypot(x - W / 2, y - H / 2) / Math.hypot(W, H));
+    if (sc > bs) { bs = sc; best = [x, y]; } }
+  if (!best) return lv < 3 ? seedHamlet(lv + 1) : 0; const [x, y] = best; let pop = 0;
+  for (let xx = x - 5; xx <= x + 5; xx++) { const i = y * W + xx; S.road[i] = 1; S.cleared[i] = 1; }
+  for (const yy of [y - 1, y + 1]) for (let xx = x - 4; xx <= x + 4; xx++) { if (xx === x) continue; const i = yy * W + xx; S.zone[i] = 1; S.lvl[i] = hash2(xx, yy, 5) < 0.35 ? 2 : 1; S.born[i] = 1; S.cleared[i] = 1; pop += ZDEF[1].pop[S.lvl[i]]; }
+  for (let yy = y + 2; yy <= y + 3; yy++) for (let xx = x - 4; xx <= x; xx++) { const i = yy * W + xx; S.zone[i] = 6; S.lvl[i] = 1; S.born[i] = 1; S.cleared[i] = 1; }
+  S.hamlet = y * W + x; S.hamletPop = pop; ensureTown(y * W + x); D.dirtyNet = true; D.ver++;
+  return pop;
 }
 
 /* ---------- 1か月進める ---------- */
