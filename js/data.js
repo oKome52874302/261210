@@ -35,6 +35,8 @@ const FDEF = {
   station: { name: '駅', w: 1, h: 1, cost: 25000, up: 100, jobs: 10, sym: 'station', serv: 'station', r: 8, desc: '鉄道の上に置く。半径400mの地価が上がり車が減る。鉄道が隣町まで届くと通勤圏が広がる。', need: 'rail' },
   michinoeki: { name: '道の駅', w: 1, h: 1, cost: 30000, up: 100, jobs: 25, sym: 'michi', desc: '道路沿いに。外からの買い物客・観光客を呼ぶ。', need: 'road' },
   solar: { name: 'メガソーラー', w: 2, h: 2, cost: 50000, up: 15, jobs: 2, sym: 'solar', power: 120, desc: '売電と固定資産税で毎月約120万円の収入（維持費を引いて約105万円）。' },
+  stadium: { name: 'スタジアム', w: 4, h: 4, cost: 500000, up: 900, jobs: 150, sym: 'stadium', minPop: 20000, unique: true, desc: '人口2万人から。試合の日は街じゅうから人が集まり、商業・観光・住宅の需要が上がる。' },
+  ic: { name: '高速道路IC', w: 2, h: 2, cost: 300000, up: 200, jobs: 20, sym: 'ic', minPop: 15000, unique: true, need: 'avenue', desc: '人口1万5千人から。幹線道路のそばに。工場や会社が集まりやすくなる。' },
   thermal: { name: '火力発電所', w: 3, h: 3, cost: 450000, up: 1800, jobs: 70, sym: 'thermal', power: 3800, pol: 1.4, desc: '電源立地交付金と固定資産税で大きな収入。ただし強い汚染。' },
   port: { name: '港湾', w: 3, h: 3, cost: 600000, up: 1500, jobs: 250, sym: 'port', desc: '海に接して建てる。工業需要が大きく伸び、海路で潮見市とつながる。', need: 'sea' },
 };
@@ -53,6 +55,7 @@ const TOOLS = [
   ...['well', 'waterworks', 'sewage', 'garbage'].map(k => ({ g: '供給処理', id: k, fac: k, name: FDEF[k].name, kind: 'place', desc: FDEF[k].desc })),
   { g: '交通・産業', id: 'bus', name: 'バス路線', glyph: '⊚', kind: 'bus', desc: '道路の上を始点から終点までドラッグ。停留所が自動でできる。開設5,000万円、運行費は運賃との差額。' },
   ...['station', 'michinoeki', 'port', 'solar', 'thermal'].map(k => ({ g: '交通・産業', id: k, fac: k, name: FDEF[k].name, kind: 'place', desc: FDEF[k].desc })),
+  ...['ic', 'stadium'].map(k => ({ g: '大型事業', id: k, fac: k, name: FDEF[k].name, kind: 'place', desc: FDEF[k].desc })),
 ];
 
 // 隣接市町（架空）
@@ -145,6 +148,10 @@ const MISSIONS = [
   { id: 'fin', t: '財政力指数 0.8以上（人口5,000人以上）', r: 0 },
   { id: 'p30000', t: '人口 30,000人', r: 0 },
   { id: 'p40000', t: '人口 40,000人（中規模の都市）', r: 0 },
+  { id: 'city', t: '市になる（人口30,000人で市制施行）', r: 0 },
+  { id: 'ic', t: '【大型事業】高速道路のICを開く', r: 100000 },
+  { id: 'stadium', t: '【大型事業】スタジアムを建てる', r: 150000 },
+  { id: 'transfer', t: '【大型事業】2つの路線が乗り換えできる駅をつくる', r: 100000 },
   // 街のテーマごとの目標（最初のアンケートで選んだテーマのものだけ出る）
   { id: 'th_bed', theme: 'bed', t: '【テーマ】人口 15,000人、うち4割以上が戸建ての住宅地に住む', r: 200000 },
   { id: 'th_ind', theme: 'ind', t: '【テーマ】工業の雇用 2,000人', r: 200000 },

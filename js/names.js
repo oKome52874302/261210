@@ -266,7 +266,7 @@ function romaji(h) {
 
 /* ---------- 鉄道の路線：線路のつながりから駅の並び順を求める ---------- */
 const LINEC = ['#00933f', '#e4007f', '#0a6fd1', '#e07b00', '#7b3fb5', '#00a0a0'];
-function computeLines() {
+function computeLinesAuto() {
   const rc = new Int32Array(N).fill(-1), comps = [];
   for (let s = 0; s < N; s++) { if (!S.rail[s] || rc[s] >= 0) continue; const c = []; rc[s] = comps.length; const q = [s];
     while (q.length) { const i = q.pop(); c.push(i); const x = i % W, y = (i / W) | 0;
@@ -298,12 +298,52 @@ function computeLines() {
     lines.push(L);
   });
   D.lines = lines;
+}
+/* 駅の1日の乗車人数（目安）：半径8マスの住民と働く人から、近いほど多く数える */
+/* ---------- 路線網：線路はドラッグ1回ごとに「路線」として記録（S.rlines）。交差しても別の路線のまま ---------- */
+function computeLines() {
+  if (!S.rlines && S.rail.some(v => v)) { computeLinesAuto(); S.rlines = (D.lines || []).filter(L => L.path && L.path.length > 1).map((L, k) => ({ id: k + 1, t: L.path.slice() })); S.rlid = S.rlines.length + 1; }
+  if (S.rlines) computeLinesNet(); else computeLinesAuto();
+  const lines = D.lines;
+  /* 開業した路線の駅名は固定する（あとから町名が変わっても、駅名は勝手に変わらない） */
+  for (const L of lines) if (L.stations.some(f => f.active)) for (const f of L.stations) if (f.active && !(S.names && S.names['f' + f.id])) { S.names = S.names || {}; S.names['f' + f.id] = facName(f); }
   /* 開業の知らせ：駅が動き出した路線を初めて見たとき（読み込み直後の1回目は記録だけ） */
   const open = lines.filter(L => L.stations.some(f => f.active));
   if (!D.linesSeen) { D.linesSeen = new Set(open.map(L => L.id)); return; }
   for (const L of open) if (!D.linesSeen.has(L.id)) { D.linesSeen.add(L.id); if (!S.gen && HOOK.lineOpen) HOOK.lineOpen(L); }
 }
-/* 駅の1日の乗車人数（目安）：半径8マスの住民と働く人から、近いほど多く数える */
+const near1 = (a, b) => Math.abs(a % W - b % W) <= 1 && Math.abs(((a / W) | 0) - ((b / W) | 0)) <= 1;
+/* 線路を引いたら路線に記録：既存の路線の端から続けて引けば、その路線を延ばす */
+function addRailLine(tiles) {
+  if (!S.rlines) { if (S.rail.some((v, i) => v && !tiles.includes(i))) { computeLinesAuto(); S.rlines = (D.lines || []).filter(L => L.path && L.path.length > 1).map((L, k) => ({ id: k + 1, t: L.path.slice() })); S.rlid = S.rlines.length + 1; } else { S.rlines = []; S.rlid = 1; } }
+  const t = tiles.filter((v, k) => k === 0 || v !== tiles[k - 1]); if (t.length < 2) return; const a = t[0], b = t[t.length - 1];
+  for (const L of S.rlines) { const lt = L.t, s0 = lt[0], s1 = lt[lt.length - 1];
+    if (near1(s1, a)) { L.t = lt.concat(t.filter(i => i !== s1)); return; } if (near1(s1, b)) { L.t = lt.concat(t.slice().reverse().filter(i => i !== s1)); return; }
+    if (near1(s0, b)) { L.t = t.filter(i => i !== s0).concat(lt); return; } if (near1(s0, a)) { L.t = t.slice().reverse().filter(i => i !== s0).concat(lt); return; } }
+  S.rlines.push({ id: S.rlid++, t });
+}
+function computeLinesNet() {
+  const lines = []; D.stLine = {}; D.stLines = {}; const stAt = new Map(S.facs.filter(f => f.t === 'station').map(f => [f.y * W + f.x, f]));
+  const edgeNb = i => { const x = i % W, y = (i / W) | 0; const e = x === W - 1 ? 'E' : x === 0 ? 'W' : y === 0 ? 'N' : ''; if (!e) return null; return S.neighbors.filter(n => (n.edge === 'NE' ? 'N' : n.edge) === e).sort((p, q) => Math.hypot(p.ex - x, p.ey - y) - Math.hypot(q.ex - x, q.ey - y))[0] || null; };
+  for (const rl of S.rlines) {
+    /* 撤去された所があれば、残っているいちばん長いひと続きを使う */
+    let best = [], cur = []; for (const i of rl.t) { if (S.rail[i] && (!cur.length || near1(cur[cur.length - 1], i))) cur.push(i); else { if (cur.length > best.length) best = cur; cur = S.rail[i] ? [i] : []; } } if (cur.length > best.length) best = cur;
+    let path = best; if (path.length < 2) continue;
+    const a = path[0], b = path[path.length - 1], horiz = Math.abs(a % W - b % W) >= Math.abs(((a / W) | 0) - ((b / W) | 0));
+    if (horiz ? a % W > b % W : a > b) path = path.slice().reverse();
+    const st = [], seen = new Set(); for (const i of path) { const f = stAt.get(i); if (f && !seen.has(f.id)) { seen.add(f.id); st.push(f); } } if (!st.length) continue;
+    const k = lines.length, id = 1000 + rl.id, nbA = edgeNb(path[0]), nbB = edgeNb(path[path.length - 1]);
+    const nm = nameOf('L' + id, (nbA || nbB) ? (nbB || nbA).name.replace(/(市|町|村)$/, '') + '線' : cityBase() + (k ? ['', '中央', '環状', '臨海', '山手', '南北'][k % 6] || k + 1 : '') + '線');
+    const L = { id, name: nm, color: LINEC[k % LINEC.length], code: String.fromCharCode(65 + k), stations: st, from: nbA, to: nbB, tiles: path, path, riders: 0 };
+    st.forEach((f, n) => { if (!D.stLine[f.id]) D.stLine[f.id] = { line: L, idx: n }; (D.stLines[f.id] = D.stLines[f.id] || []).push(L); });
+    lines.push(L);
+  }
+  /* 同じ名前の路線ができたら、2本目以降に番号をつける */
+  const used = new Map(); for (const L of lines) { const n = used.get(L.name) || 0; used.set(L.name, n + 1); if (n && !(S.names && S.names['L' + L.id])) L.name = L.name.replace(/線$/, '') + ['', '第二', '第三', '第四'][n] + '線'; }
+  for (const f of S.facs) if (f.t === 'station') f.riders = D.stLines[f.id] ? stationRiders(f) : 0;
+  for (const L of lines) { for (const f of L.stations) L.riders += f.riders / D.stLines[f.id].length; L.riders = Math.round(L.riders); }
+  D.lines = lines;
+}
 function stationRiders(f) {
   if (!f.active) return 0; let v = 0;
   for (let y = Math.max(0, f.y - 8); y <= Math.min(H - 1, f.y + 8); y++) for (let x = Math.max(0, f.x - 8); x <= Math.min(W - 1, f.x + 8); x++) {

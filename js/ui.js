@@ -328,7 +328,7 @@ function renderTop() {
     // 警告があるときは地図の上に⚠️を出す（情報パネルを開いているとき・チュートリアル中は出さない）
     const c = $('#warnChip'), open = document.body.classList.contains('dock') || $('#side').classList.contains('open');
     if (c) { const show = n && !open && !tutOn() && $('#guide').hidden; /* ガイドが出ているときは、そちらで困りごとを伝える */ c.hidden = !show; if (show) { const tx = `⚠️ ${ws[0][0]}${n > 1 ? `<small>ほか${n - 1}件</small>` : ''}`; if (c.dataset.t !== tx) { c.dataset.t = tx; c.innerHTML = tx; c.setAttribute('aria-label', `警告：${ws.map(x => x[0]).join('、')}`); } } } }
-  $('#cityName').textContent = S.name; $('#date').textContent = `${yearOf(S.month)}年${S.month % 12 + 1}月`;
+  $('#cityName').textContent = S.name; $('#date').textContent = `${yearOf(S.month)}年${S.month % 12 + 1}月${S.limit && !S.final ? `・あと${Math.ceil(limitLeft() / 12)}年` : ''}`;
   $('#kFunds').textContent = fmtMoney(S.funds); $('#kFunds').className = 'num' + (S.funds < 0 ? ' down' : '');
   const n = D.fin ? D.fin.net : 0; $('#kNet').textContent = D.fin ? (n >= 0 ? '+' : '') + fmtMoney(n).replace('−', '-') + '/月' : ''; $('#kNet').className = 'num ' + (n >= 0 ? 'up' : 'down');
   $('#kPop').textContent = fmtN(D.tot.pop) + '人';
@@ -349,6 +349,20 @@ function rideFrame(now) {
   if (now - (U.rideAt || 0) > 250) { U.rideAt = now;
     const txt = `<b style="color:${L.color}">🚃 ${esc(L.name)}</b> ${s.dest ? esc(s.dest) + ' 行き' : ''}<br>${s.at ? `ただいま <b>${esc(facName(s.at))}</b>` : s.next ? `次は <b>${esc(facName(s.next))}</b>` : 'まもなく終点'}${s.at || s.next ? `<small>（1日 約${fmtN((s.at || s.next).riders || 0)}人）</small>` : ''}`;
     if (txt !== U.rideTxt) { U.rideTxt = txt; $('#rideTxt').innerHTML = txt; } }
+}
+/* ---------- ◯年チャレンジ：期限で締めて結果発表 ---------- */
+function setLimit(y) { S.limit = y ? y * 12 : 0; S.limitFrom = S.month; S.final = null; }
+function limitLeft() { return S.limit ? S.limit - (S.month - (S.limitFrom || 0)) : null; }
+function limitLine() { if (!S.limit) return ''; if (S.final) return `<small><b>${S.limit / 12}年チャレンジ終了</b>：結果は ${fmtN(S.final.sc.total)}点${S.baseScore != null ? `（引き継いでから ${fmtN(S.final.sc.total - S.baseScore)}点）` : ''}</small>`; const l = limitLeft(); return `<small><b>${S.limit / 12}年チャレンジ</b>：あと${Math.floor(l / 12) ? Math.floor(l / 12) + '年' : ''}${l % 12 ? (l % 12) + 'か月' : ''}</small>`; }
+function checkLimit() {
+  if (!S.limit || S.final || limitLeft() > 0) return; computeNames(); S.final = { sc: score(), m: S.month }; setSpeed(0); const sc = S.final.sc;
+  modal(`<p class="cat">${S.limit / 12}年チャレンジ</p><h2>🏁 結果発表</h2><div class="stat" style="margin:6px 0 10px"><span>総合点</span><b class="num" style="font-size:34px">${fmtN(sc.total)}点</b>${S.baseScore != null ? `<small>引き継いでから ${sc.total - S.baseScore >= 0 ? '+' : ''}${fmtN(sc.total - S.baseScore)}点</small>` : ''}</div>
+    <pre style="white-space:pre-wrap;font-size:13px;border:1px solid var(--line);border-radius:10px;padding:8px">${esc(resultText())}</pre>
+    <p class="mute">同じ地図番号・難易度・期限なら、起きる出来事も友達と同じです。結果と地図の画像を送って比べましょう。</p>
+    <div class="choices"><button class="primary" id="fCopy">結果をコピー</button><button id="fImg">地図を画像にする</button><button data-close>このまま遊び続ける</button></div>`, el => {
+    el.querySelector('#fCopy').onclick = async () => { try { await navigator.clipboard.writeText(resultText()); el.querySelector('#fCopy').textContent = 'コピーしました'; } catch (e) { el.querySelector('#fCopy').textContent = 'コピーできませんでした'; } };
+    el.querySelector('#fImg').onclick = () => { closeModal(); mapImage(); };
+  });
 }
 function bondDialog() {
   const pay = Math.round(200000 * (0.008 + Math.max(0, (D.debtRatio || 0) - 10) * 0.0005 + 0.1) / 12);
@@ -496,11 +510,11 @@ function panelNeighbors() {
   }
   return h;
 }
-function resultText() { const sc = score(), t = D.tot;
-  return `ゼロからの街【${S.name}】地形番号 ${S.seed}・${DF().name}\n${yearOf(S.month)}年${S.month % 12 + 1}月時点\n人口 ${fmtN(t.pop)}人／雇用 ${fmtN(t.jobs)}人／資金 ${fmtMoney(S.funds)}（地方債 ${fmtMoney(debtTotal())}）／支持率 ${Math.round(S.approval)}%\n目標達成 ${sc.ms}/${myMissions().length}\n総合点 ${fmtN(sc.total)}点`; }
+function resultText() { const sc = S.final ? S.final.sc : score(), t = D.tot;
+  return `ゼロからの街【${S.name}】${S.mode === 'legacy' ? '引き継ぎ・' : ''}地図番号 ${S.seed}・${DF().name}${S.limit ? `・${S.limit / 12}年チャレンジ` : ''}\n${S.final ? '結果（' + S.limit / 12 + '年）' : yearOf(S.month) + '年' + (S.month % 12 + 1) + '月時点'}\n人口 ${fmtN(t.pop)}人／雇用 ${fmtN(t.jobs)}人／資金 ${fmtMoney(S.funds)}（地方債 ${fmtMoney(debtTotal())}）／支持率 ${Math.round(S.approval)}%\n目標達成 ${sc.ms}/${myMissions().length}\n総合点 ${fmtN(sc.total)}点${S.baseScore != null ? `（引き継いでから ${sc.total - S.baseScore >= 0 ? '+' : ''}${fmtN(sc.total - S.baseScore)}点）` : ''}`; }
 function panelMissions() {
   const done = myMissions().filter(m => S.missions[m.id]).length; const sc = score();
-  return `<h3>総合点</h3><div class="stat" style="margin-bottom:8px"><b class="num" style="font-size:28px">${fmtN(sc.total)}点</b><small>人口 ${fmtN(sc.parts.pop)}＋雇用×0.5 ${fmtN(sc.parts.jobs)}＋支持率（直近12か月平均）×50 ${fmtN(sc.parts.ap)}＋目標×1,000 ${fmtN(sc.parts.ms)}＋（資金−地方債）÷200 ${fmtN(sc.parts.money)}${sc.parts.recall ? `　リコール ${fmtN(sc.parts.recall)}` : ''}</small><small>地形番号 ${S.seed}・${esc(DF().name)}（同じ番号・難易度で友達と勝負できます）</small></div>
+  return `<h3>総合点</h3><div class="stat" style="margin-bottom:8px"><b class="num" style="font-size:28px">${fmtN(sc.total)}点</b>${limitLine()}<small>人口×住みやすさ ${fmtN(sc.parts.pop)}（支持率・失業で0.6〜1.3倍）＋雇用 ${fmtN(sc.parts.jobs)}＋鉄道の乗車 ${fmtN(sc.parts.rail)}＋目標×1,000 ${fmtN(sc.parts.ms)}${sc.parts.req ? `＋依頼×2,000 ${fmtN(sc.parts.req)}` : ''}＋（資金−地方債）÷200 ${fmtN(sc.parts.money)}${sc.parts.recall ? `　リコール ${fmtN(sc.parts.recall)}` : ''}</small>${S.baseScore != null ? `<small>引き継いでから <b>${sc.total - S.baseScore >= 0 ? '+' : ''}${fmtN(sc.total - S.baseScore)}点</b>（引き継ぎの街どうしは、こちらで比べます）</small>` : ''}<small>地形番号 ${S.seed}・${esc(DF().name)}（同じ番号・難易度で友達と勝負できます）</small></div>
   <div class="row"><button id="copyRes" class="primary">結果をコピー</button></div><pre id="resTxt" hidden style="white-space:pre-wrap;font-size:13px;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px"></pre>
   ${S.req ? panelReqs() : ''}<h3>目標 ${done} ／ ${myMissions().length}</h3><ul class="ms">${myMissions().map(m => { const d = S.missions[m.id]; return `<li class="${d ? 'done' : ''}"><span class="ck">${d ? '✓' : ''}</span><span>${esc(m.t)}</span><small>${d ? `${yearOf(d - 1)}年` : m.r ? '補助 ' + fmtMoney(m.r) : ''}</small></li>`; }).join('')}</ul>
   <h3>まちの年表</h3>${(S.chron || []).length ? `<ol class="chron">${S.chron.slice().reverse().map(c => `<li><span class="num">${yearOf(c.m)}年${c.m % 12 + 1}月</span>${esc(chronText(c))}</li>`).join('')}</ol>` : '<p class="locked">まだ出来事がありません。</p>'}
@@ -598,6 +612,10 @@ function newGameDialog(pre) {
       <label><input type="radio" name="df" value="easy" checked>かんたん<br><small>資金100億円・災害少なめ・水に余裕・ゲームオーバーなし</small></label>
       <label><input type="radio" name="df" value="normal">ふつう<br><small>資金60億円</small></label>
       <label><input type="radio" name="df" value="hard">むずかしい<br><small>資金30億円・災害多め</small></label></div></div>
+    <div class="field"><label>期限（友達と点数で勝負するなら）</label><div class="seg">
+      <label><input type="radio" name="lim" value="0" checked>なし<br><small>好きなだけ遊ぶ</small></label>
+      <label><input type="radio" name="lim" value="20">20年チャレンジ<br><small>20年たつと結果発表</small></label>
+      <label><input type="radio" name="lim" value="30">30年チャレンジ<br><small>30年たつと結果発表</small></label></div></div>
     <label class="chk"><input type="checkbox" id="tutChk" ${(() => { try { return localStorage.getItem('zk-tut') ? '' : 'checked'; } catch (e) { return 'checked'; } })()}> チュートリアルを表示する</label>
     <div class="choices"><button class="primary" id="go">この土地ではじめる</button><button id="qPrev">質問にもどる</button>${back}</div>`, el => {
     let seed = seed0; const pv = el.querySelector('#preview'); drawPreview(pv, seed);
@@ -605,7 +623,7 @@ function newGameDialog(pre) {
     el.querySelector('#reroll').onclick = () => { seed = Math.floor(seed / 1e6) * 1e6 + ((Math.random() * 1e6) | 0); si.value = seed; drawPreview(pv, seed); };
     si.oninput = () => { const v = parseInt(si.value.replace(/[^0-9]/g, ''), 10); if (v >= 0 && v < 1e9) { seed = v; drawPreview(pv, seed); sum.textContent = ttypeOf(seed).n; } };
     el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog({ mode: 'zero', type: st.type, n: st.n }); }; bindBack(el);
-    el.querySelector('#go').onclick = () => { $('#title').hidden = true; const nm = el.querySelector('#nm').value.trim() || 'あさひ町'; const df = el.querySelector('input[name=df]:checked').value, tu = el.querySelector('#tutChk').checked; closeModal(); startNew(seed, nm, df, tu, st.theme); };
+    el.querySelector('#go').onclick = () => { $('#title').hidden = true; const nm = el.querySelector('#nm').value.trim() || 'あさひ町'; const df = el.querySelector('input[name=df]:checked').value, tu = el.querySelector('#tutChk').checked; const lim = +el.querySelector('input[name=lim]:checked').value; closeModal(); startNew(seed, nm, df, tu, st.theme); setLimit(lim); };
   });
 }
 // 「街を引き継ぐ」の設定：地図番号と難易度だけ。街の型は番号から決まる
@@ -619,18 +637,22 @@ function legacyDialog(n0, back, bindBack) {
       <label><input type="radio" name="df" value="easy" checked>かんたん<br><small>資金40億円・災害少なめ・ゲームオーバーなし</small></label>
       <label><input type="radio" name="df" value="normal">ふつう<br><small>資金20億円</small></label>
       <label><input type="radio" name="df" value="hard">むずかしい<br><small>資金8億円・災害多め</small></label></div></div>
+    <div class="field"><label>期限（友達と点数で勝負するなら）</label><div class="seg">
+      <label><input type="radio" name="lim" value="0" checked>なし<br><small>好きなだけ遊ぶ</small></label>
+      <label><input type="radio" name="lim" value="10">10年チャレンジ<br><small>10年たつと結果発表</small></label>
+      <label><input type="radio" name="lim" value="20">20年チャレンジ<br><small>20年たつと結果発表</small></label></div></div>
     <div class="choices"><button class="primary" id="go">この街を引き継ぐ</button><button id="qPrev">ひとつ前へ</button>${back}</div>`, el => {
     let seed = seed0; const pv = el.querySelector('#preview'); drawPreview(pv, seed); const si = el.querySelector('#seedIn');
     el.querySelector('#reroll').onclick = () => { seed = ((Math.random() * TTYPES.length) | 0) * 1e6 + ((Math.random() * 1e6) | 0); si.value = seed; drawPreview(pv, seed); };
     si.oninput = () => { const v = parseInt(si.value.replace(/[^0-9]/g, ''), 10); if (v >= 0 && v < 1e9) { seed = v; drawPreview(pv, seed); } };
     el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog(); }; bindBack(el);
-    el.querySelector('#go').onclick = () => { const nm = el.querySelector('#nm').value.trim() || 'あさひ町', df = el.querySelector('input[name=df]:checked').value; closeModal(); startLegacy(seed, nm, df); };
+    el.querySelector('#go').onclick = () => { const nm = el.querySelector('#nm').value.trim() || 'あさひ町', df = el.querySelector('input[name=df]:checked').value, lim = +el.querySelector('input[name=lim]:checked').value; closeModal(); startLegacy(seed, nm, df, lim); };
   });
 }
-function startLegacy(seed, name, diff) {
+function startLegacy(seed, name, diff, lim) {
   modal('<h2>街を用意しています…</h2><p>道路と家を並べています。</p>', () => { });
   setTimeout(() => { const L = genLegacy(seed, name, diff); closeModal(); $('#title').hidden = true;
-    U.undo = []; updUndo(); U.guideHide = null; afterLoad(); centerOnHall(); setSpeed(0); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = ''; setTool('inspect');
+    U.undo = []; updUndo(); U.guideHide = null; afterLoad(); S.baseScore = score().total; setLimit(lim || 0); centerOnHall(); setSpeed(0); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = ''; setTool('inspect');
     const q = S.req, R0 = REQS[q.list[0]];
     modal(`<p class="cat">${esc(L.n)}</p><h2>${esc(S.name)}の首長になりました</h2><p>${esc(L.d)}</p>
       <div class="stats" style="margin:8px 0"><div class="stat"><span>人口</span><b class="num">${fmtN(D.tot.pop)}人</b></div><div class="stat"><span>資金</span><b class="num">${fmtMoney(S.funds)}</b></div><div class="stat"><span>失業率</span><b class="num">${pct(D.flow.unempRate)}</b></div></div>
@@ -708,6 +730,8 @@ function pinDialog(i) {
     setTimeout(() => el.querySelector('#pinIn').focus(), 0);
   });
 }
+/* この駅で乗り換えられる、ほかの路線 */
+function xferOf(f) { const ls = (D.stLines && D.stLines[f.id]) || [], s = D.stLine && D.stLine[f.id]; return ls.filter(L => !s || L !== s.line); }
 function signSvg(f) {
   const d = stationSignData(f), c = d.color, fs = Math.min(52, 440 / Math.max(2, d.nm.length));
   return `<svg class="sign" viewBox="0 0 600 260" role="img" aria-label="${esc(d.nm)}駅の駅名標" font-family="'BIZ UDPGothic','Hiragino Sans',sans-serif">
@@ -719,7 +743,7 @@ function signSvg(f) {
     <rect x="0" y="166" width="600" height="46" fill="${c}"/><path d="M300 166 l14 23 l-14 23 z" fill="#fff" opacity=".9"/>
     <text x="24" y="196" font-size="20" font-weight="700" fill="#fff">${d.prev ? '◀ ' + esc(d.prev) : ''}</text>
     <text x="576" y="196" text-anchor="end" font-size="20" font-weight="700" fill="#fff">${d.next ? esc(d.next) + ' ▶' : ''}</text>
-    <text x="300" y="242" text-anchor="middle" font-size="15" fill="#555">${esc(d.line || '（線路がまだ他の駅につながっていません）')}</text></svg>`;
+    <text x="300" y="242" text-anchor="middle" font-size="15" fill="#555">${esc(d.line || '（線路がまだ他の駅につながっていません）')}${xferOf(f).length ? `　<tspan font-weight="700" fill="#222">乗換：</tspan>${xferOf(f).map(L => `<tspan fill="${L.color}" font-weight="700">● ${esc(L.name)}</tspan>`).join(' ')}` : ''}</text></svg>`;
 }
 function stationSign(fid) {
   computeNames(); const f = S.facs.find(g => g.id === fid); if (!f) return; const d = stationSignData(f);
@@ -744,7 +768,7 @@ function lineMap(id) {
   const svg = `<svg viewBox="0 0 ${w} 266" width="${w}" height="266" role="img" aria-label="${esc(L.name)}の路線図" style="max-width:none" font-family="'BIZ UDPGothic',sans-serif">
     <line x1="${X(0)}" x2="${X(n - 1)}" y1="210" y2="210" stroke="${L.color}" stroke-width="10" stroke-linecap="round"/>
     ${items.map((it, k) => it.ext ? `<line x1="${X(k)}" x2="${X(k)}" y1="210" y2="210" stroke="#fff" stroke-width="10" stroke-dasharray="4 4"/><text x="${X(k)}" y="188" font-size="13" fill="currentColor" writing-mode="vertical-rl" text-anchor="end" opacity=".7">${esc(it.t)}</text>`
-      : `<rect x="${X(k) - 11}" y="199" width="22" height="22" rx="6" fill="#fff" stroke="#222" stroke-width="2.5"/><text x="${X(k)}" y="246" text-anchor="middle" font-size="11" fill="currentColor">${it.no}</text><text x="${X(k)}" y="259" text-anchor="middle" font-size="10" fill="currentColor" opacity=".65">${fmtN(it.f.riders || 0)}人</text>
+      : `<rect x="${X(k) - 11}" y="199" width="22" height="22" rx="6" fill="#fff" stroke="#222" stroke-width="2.5"/><text x="${X(k)}" y="246" text-anchor="middle" font-size="11" fill="currentColor">${it.no}</text>${(D.stLines && D.stLines[it.f.id] || []).filter(o => o !== L).map((o, j) => `<circle cx="${X(k) + 15 + j * 9}" cy="200" r="4.5" fill="${o.color}"><title>${esc(o.name)}に乗換</title></circle>`).join('')}<text x="${X(k)}" y="259" text-anchor="middle" font-size="10" fill="currentColor" opacity=".65">${fmtN(it.f.riders || 0)}人</text>
       <text x="${X(k)}" y="186" font-size="15" font-weight="700" fill="currentColor" writing-mode="vertical-rl" text-anchor="end">${esc(it.t)}</text>`).join('')}</svg>`;
   modal(`<h2><span class="bno" style="background:${L.color}">${L.code}</span> ${esc(L.name)}</h2><p class="mute">1日の乗車 約${fmtN(L.riders)}人・駅 ${st.length}・全長 約${(L.tiles.length * 0.05).toFixed(1)}km${L.from || L.to ? '・隣町と直通' : ''}。駅を選ぶと駅名標が見られます。</p>
     <div class="routewrap">${svg}</div><div class="stbtns">${st.map(f => `<button data-st="${f.id}">${esc(facName(f))}</button>`).join('')}</div>
@@ -788,7 +812,7 @@ function help() {
 function resize() { const r = $('#mapwrap').getBoundingClientRect(); R.dpr = Math.min(2, devicePixelRatio || 1); R.vw = r.width; R.vh = r.height; R.cv.width = Math.round(r.width * R.dpr); R.cv.height = Math.round(r.height * R.dpr); clampCam(); R.dirty = true; }
 function frame(now) {
   if (S && U.speed && !U.modalOpen && $('#title').hidden && now - U.last > SPEEDS[U.speed]) {
-    U.last = now; tick(); R.dirty = true; renderTop();
+    U.last = now; tick(); R.dirty = true; renderTop(); checkLimit();
     if (S.month % 12 === 0) save(true);
   }
   if (S) { const dtc = Math.min(100, now - (U.lastFrame || now)); U.lastFrame = now; if (U.speed && !U.modalOpen) R.tclock = (R.tclock || 0) + dtc;

@@ -28,6 +28,7 @@ function chainsCached(key, ver, has, cls) { if (_nc[key] && _nc[key].v === ver) 
 let _rc = { key: null, map: new Map() };
 function railColors() { // 路線ごとの色（駅からたどれる線路に色を付ける）
   if (_rc.key === D.lines) return _rc.map; const m = new Map(); _rc = { key: D.lines, map: m };
+  if (S.rlines) { for (const L of D.lines || []) for (const i of L.path) if (!m.has(i)) m.set(i, L.color); return m; } /* 路線網：路線ごとに、その路線の線路だけを塗る */
   for (const L of D.lines || []) { const q = []; for (const f of L.stations) { const d = FDEF[f.t]; for (let y = f.y - 1; y <= f.y + d.h; y++) for (let x = f.x - 1; x <= f.x + d.w; x++) { if (x < 0 || y < 0 || x >= W || y >= H) continue; const i = y * W + x; if (S.rail[i] && !m.has(i)) { m.set(i, L.color); q.push(i); } } }
     while (q.length) { const i = q.pop(), x = i % W, y = (i / W) | 0; for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (S.rail[j] && !m.has(j)) { m.set(j, L.color); q.push(j); } } } }
   return m;
@@ -172,7 +173,7 @@ function drawSymbol(g, sym, cx, cy, r) {
     case 'police': g.beginPath(); g.moveTo(cx - r * .45, cy - r * .45); g.lineTo(cx + r * .45, cy + r * .45); g.moveTo(cx + r * .45, cy - r * .45); g.lineTo(cx - r * .45, cy + r * .45); g.stroke(); break;
     case 'fire': g.beginPath(); g.moveTo(cx, cy + r * .55); g.lineTo(cx, cy - r * .05); g.moveTo(cx - r * .45, cy - r * .5); g.quadraticCurveTo(cx - r * .45, cy - r * .05, cx, cy - r * .05); g.quadraticCurveTo(cx + r * .45, cy - r * .05, cx + r * .45, cy - r * .5); g.stroke(); break;
     case 'park': case 'bigpark': g.fillStyle = '#3a9d4a'; g.beginPath(); g.arc(cx, cy - r * .15, r * .4, 0, 7); g.fill(); g.fillRect(cx - r * .08, cy, r * .16, r * .5); break;
-    case 'water': txt('水'); break; case 'well': txt('井'); break; case 'sewage': txt('下'); break; case 'garbage': txt('清'); break; case 'michi': txt('道'); break;
+    case 'water': txt('水'); break; case 'well': txt('井'); break; case 'sewage': txt('下'); break; case 'garbage': txt('清'); break; case 'michi': txt('道'); break; case 'stadium': txt('競'); break; case 'ic': txt('IC', 0.72); break;
     case 'solar': g.strokeRect(cx - r * .5, cy - r * .35, r, r * .7); g.beginPath(); g.moveTo(cx, cy - r * .35); g.lineTo(cx, cy + r * .35); g.moveTo(cx - r * .5, cy); g.lineTo(cx + r * .5, cy); g.stroke(); break;
     case 'thermal': for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; g.beginPath(); g.moveTo(cx + Math.cos(a) * r * .3, cy + Math.sin(a) * r * .3); g.lineTo(cx + Math.cos(a) * r * .6, cy + Math.sin(a) * r * .6); g.stroke(); } g.beginPath(); g.arc(cx, cy, r * .3, 0, 7); g.stroke(); break;
     case 'port': g.beginPath(); g.moveTo(cx, cy - r * .55); g.lineTo(cx, cy + r * .5); g.moveTo(cx - r * .35, cy - r * .25); g.lineTo(cx + r * .35, cy - r * .25); g.stroke(); g.beginPath(); g.arc(cx, cy + r * .05, r * .45, 0.2, Math.PI - 0.2); g.stroke(); break;
