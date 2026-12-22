@@ -10,12 +10,12 @@ const pct = v => (v * 100).toFixed(0) + '%';
 /* ---------- フック ---------- */
 HOOK.tip = id => { if (!id || !TIPS[id] || S.tips[id] !== undefined) return; S.tips[id] = S.month; if (U.tipsOn) { U.tipq.push(id); U.tabsDirty = true; } }; // 解説はメニューでオンにしたときだけ出す
 HOOK.toast = (t, b) => toast(t, b);
-HOOK.year = (y, dp, df) => toast(`${y}年のまとめ`, `人口 ${dp >= 0 ? '+' : ''}${fmtN(dp)}人・資金 ${df >= 0 ? '+' : ''}${fmtMoney(df).replace('−', '-')}`);
-HOOK.event = e => { if (S && S.mode === 'legacy' && e.choices && e.choices.length > 1) { U.inbox.push({ e, m: S.month }); renderInbox(); return; } U.evq.push(e); }; /* 引き継ぎモードでは、外からの打診は「📨」にためて、作業を止めない */
+HOOK.year = (y, dp, df) => (y % 5) ? 0 : toast(`${y}年（5年ごとのまとめ）`, `人口 ${dp >= 0 ? '+' : ''}${fmtN(dp)}人・資金 ${df >= 0 ? '+' : ''}${fmtMoney(df).replace('−', '-')}`);
+HOOK.event = e => { if (S && e.choices && e.choices.length > 1 && !e.urgent) { U.inbox.push({ e, m: S.month }); renderInbox(); return; } U.evq.push(e); }; /* 引き継ぎモードでは、外からの打診は「📨」にためて、作業を止めない */
 U.inbox = [];
 function renderInbox() { const c = $('#inboxChip'); if (!c) return; U.inbox = U.inbox.filter(x => S.month - x.m <= 24); /* 2年たった打診は立ち消え */ const n = U.inbox.length; c.hidden = !n || !!(S && S.tut >= 0); if (n) c.textContent = `📨 打診 ${n}件`; }
 function openInbox() { const x = U.inbox.shift(); renderInbox(); if (x) { U.evq.unshift(x.e); runEvents(); } }
-HOOK.voice = v => { U.tabsDirty = true; if (U.tab === 'vo') { S.voiceNew = 0; U.panelVer = -1; } if (U.bubbles && v.i >= 0 && performance.now() - (R.bubbleAt || 0) > 5000) { R.bubble = { ...v, at: performance.now() }; R.bubbleAt = R.bubble.at; R.dirty = true; } };
+HOOK.voice = v => { U.tabsDirty = true; if (U.tab === 'vo') { S.voiceNew = 0; U.panelVer = -1; } if (U.bubbles && v.i >= 0 && performance.now() - (R.bubbleAt || 0) > 20000) { R.bubble = { ...v, at: performance.now() }; R.bubbleAt = R.bubble.at; R.dirty = true; } };
 HOOK.lineOpen = L => { const st = L.stations; chron(`${L.name}が開業`); U.evq.push({ title: `🚃 ${L.name} 開業！`, body: `${facName(st[0])}${st.length > 1 ? ' 〜 ' + facName(st[st.length - 1]) : ''}に列車が走り始めました。${L.from || L.to ? '隣町とも直通しています。' : ''}地図の上を列車が往復します。駅の近くは地価が上がり、車で通う人が減ります。`, choices: [{ t: '路線図を見る', fx: () => setTimeout(() => lineMap(L.id), 50) }, { t: '閉じる' }] }); };
 HOOK.gameover = (t, b) => { U.evq.push({ title: t, body: b, choices: [{ t: '続ける' }, { t: '新しい街をつくる', fx: () => setTimeout(newGameDialog, 50) }] }); };
 
@@ -252,7 +252,7 @@ let TUT = [
   { t: '⑦ 名前を変えてみる', tool: 'inspect', skip: true, done: () => Object.keys(S.names).some(k => !/^f\d/.test(k)), ok: 'すてきな名前！ 住民のみなさんも気に入ると思います。',
     say: ['名前は、首長さんが自由に変えられます。', '「調べる」で家のあるマスをタップして、右側の「名前を変える」から。気に入らなければ、あとでやっても大丈夫です。'] },
   { t: '⑧ 水を確保する', tool: 'well', done: () => S.facs.some(f => (f.t === 'well' || f.t === 'waterworks') && f.conn) || S.agree.water, ok: 'これで蛇口から水が出ます。ひと安心……！',
-    say: ['人が増えると、水が足りなくなります。', '「井戸」を、地下水の多い（濃い青の）場所に置きましょう。道路から2マス以内でないと動かないので注意です。'] },
+    say: ['足りない水は近くの町から自動で買えますが、割高です。', '「井戸」を、地下水の多い（濃い青の）場所に置きましょう。道路から2マス以内でないと動かないので注意です。'] },
   { t: '⑨ 働く場所をつくる', tool: 'z5', done: () => S.zone.some(z => z === 3 || z === 5), ok: 'これで「仕事がない」と言われずにすみそうです。',
     say: ['住む人ばかりで仕事がないと、みんな困ってしまいます。', '「工業」を、隣町へ出る道路の近くに指定しましょう。お店がほしければ「商業」を住宅のそばに。'] },
   { t: 'あとは自由に！', target: '#menuBtn', next: true, say: () => [
@@ -358,7 +358,7 @@ function nextStep() {
   if (t.pop > 200 && S.funds < 20000 && !S.events.bondHint) return ['お金が少なくなってきました', `毎月の収支は ${fmtMoney(D.fin ? D.fin.net : 0)}。大きな施設や鉄道は、地方債（10年で返す借金）で建てるのが普通です。`, 'bond'];
   const rq = typeof reqNow === 'function' && reqNow();
   if (rq) { const ec = reqCost(rq.R); return [`依頼 ${rq.n}/${rq.of}：${rq.R.t}`, `あと${leftText(rq.left)}・いま：${rq.R.p()}${ec ? `・費用の目安 約${fmtMoney(ec)}${ec > S.funds ? '（足りなければ地方債で）' : ''}` : ''}　${rq.R.from}から「${rq.R.b}」`, rq.R.tool]; }
-  if (u.waterShort || u.waterTight || (t.pop > 500 && !S.facs.some(f => f.t === 'well' || f.t === 'waterworks') && !S.agree.water)) return ['水を確保しよう', '井戸は地下水の多い（濃い青の）場所に。道路から2マス以内に置きます。', 'well'];
+  if (u.buyWater > 4000) return ['自前の水源をつくると節約できます', `いま水 ${fmtN(u.buyWater)}人分を近くの町から買っています（割高）。急ぎではありません。`+'井戸は地下水の多い（濃い青の）場所に。道路から2マス以内に置きます。', 'well'];
   if (t.pop > 300 && !S.zone.some(z => z === 3)) return ['商業地をつくろう', '住宅の近くに商業地を。地元で買い物できると地元購買率が上がります。', 'z3'];
   if (t.pop > 400 && !S.zone.some(z => z === 5 || z === 6)) return ['働く場所をつくろう', '工業地は隣町への道路の近くが有利。農地は川沿いの肥沃な土地に。', 'z5'];
   if (t.pop > 1000 && !S.facs.some(f => f.t === 'school')) return ['学校を建てよう', '支持率と地価が上がり、業務地の需要も生まれます。', 'school'];
@@ -587,7 +587,7 @@ function panelFinance() {
     h += `<h3>先月の収支（万円）</h3><table><tbody>
       ${row('個人住民税', r.res)}${row('固定資産税', r.prop)}${row('法人課税', r.corp)}${row('水道料金', r.fee)}${r.power ? row('電源立地交付金ほか', r.power) : ''}${r.other ? row('ごみ受託収入', r.other) : ''}${r.fare ? row('バス運賃収入', r.fare) : ''}${row('地方交付税', r.grant)}
       <tr class="tot"><td>歳入</td><td class="n">${fmtN(F.R)}</td></tr>
-      ${row('施設の維持管理', x.fac)}${row('道路・橋の維持', x.road)}${row('民生費・人件費', x.welfare)}${row('公債費', x.bond)}${row('広域連携の負担金', x.agr)}${x.bus ? row('バスの運行費', x.bus) : ''}${x.interest ? row('一時借入金の利子', x.interest) : ''}
+      ${row('施設の維持管理', x.fac)}${row('道路・橋の維持', x.road)}${row('民生費・人件費', x.welfare)}${row('公債費', x.bond)}${row('広域連携の負担金', x.agr)}${x.bus ? row('バスの運行費', x.bus) : ''}${x.buy ? row('水・ごみの購入（足りない分を近くの町から）', x.buy) : ''}${x.interest ? row('一時借入金の利子', x.interest) : ''}
       <tr class="tot"><td>歳出</td><td class="n">${fmtN(F.X)}</td></tr>
       <tr class="tot"><td>差し引き</td><td class="n ${F.net >= 0 ? 'up' : 'down'}">${F.net >= 0 ? '+' : ''}${fmtN(F.net)}</td></tr></tbody></table>`;
     const roadShare = F.X > 0 ? x.road / F.X : 0; if (roadShare > 0.25) h += `<p class="locked">歳出の ${pct(roadShare)} が道路の維持費です。市街地が広がりすぎていませんか（コンパクトシティ）。</p>`;
