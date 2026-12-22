@@ -11,7 +11,10 @@ const pct = v => (v * 100).toFixed(0) + '%';
 HOOK.tip = id => { if (!id || !TIPS[id] || S.tips[id] !== undefined) return; S.tips[id] = S.month; if (U.tipsOn) { U.tipq.push(id); U.tabsDirty = true; } }; // 解説はメニューでオンにしたときだけ出す
 HOOK.toast = (t, b) => toast(t, b);
 HOOK.year = (y, dp, df) => toast(`${y}年のまとめ`, `人口 ${dp >= 0 ? '+' : ''}${fmtN(dp)}人・資金 ${df >= 0 ? '+' : ''}${fmtMoney(df).replace('−', '-')}`);
-HOOK.event = e => { U.evq.push(e); };
+HOOK.event = e => { if (S && S.mode === 'legacy' && e.choices && e.choices.length > 1) { U.inbox.push({ e, m: S.month }); renderInbox(); return; } U.evq.push(e); }; /* 引き継ぎモードでは、外からの打診は「📨」にためて、作業を止めない */
+U.inbox = [];
+function renderInbox() { const c = $('#inboxChip'); if (!c) return; U.inbox = U.inbox.filter(x => S.month - x.m <= 24); /* 2年たった打診は立ち消え */ const n = U.inbox.length; c.hidden = !n || !!(S && S.tut >= 0); if (n) c.textContent = `📨 打診 ${n}件`; }
+function openInbox() { const x = U.inbox.shift(); renderInbox(); if (x) { U.evq.unshift(x.e); runEvents(); } }
 HOOK.voice = v => { U.tabsDirty = true; if (U.tab === 'vo') { S.voiceNew = 0; U.panelVer = -1; } if (U.bubbles && v.i >= 0 && performance.now() - (R.bubbleAt || 0) > 5000) { R.bubble = { ...v, at: performance.now() }; R.bubbleAt = R.bubble.at; R.dirty = true; } };
 HOOK.lineOpen = L => { const st = L.stations; chron(`${L.name}が開業`); U.evq.push({ title: `🚃 ${L.name} 開業！`, body: `${facName(st[0])}${st.length > 1 ? ' 〜 ' + facName(st[st.length - 1]) : ''}に列車が走り始めました。${L.from || L.to ? '隣町とも直通しています。' : ''}地図の上を列車が往復します。駅の近くは地価が上がり、車で通う人が減ります。`, choices: [{ t: '路線図を見る', fx: () => setTimeout(() => lineMap(L.id), 50) }, { t: '閉じる' }] }); };
 HOOK.gameover = (t, b) => { U.evq.push({ title: t, body: b, choices: [{ t: '続ける' }, { t: '新しい街をつくる', fx: () => setTimeout(newGameDialog, 50) }] }); };
@@ -225,7 +228,7 @@ const riskWord = v => v > 0.6 ? '高い' : v > 0.3 ? 'あり' : v > 0.05 ? '低�
 const GUIDE_NAME = 'ミナト';
 const hamFar = () => { const h = S.facs.find(f => f.t === 'cityhall'); return !h || S.hamlet == null || Math.hypot(h.x - S.hamlet % W, h.y - ((S.hamlet / W) | 0)) > 22; };
 const hamName = () => { const i = S.hamlet; return i != null && D.townOf && D.townOf[i] >= 0 ? townName(S.towns[D.townOf[i]]) : 'この集落'; };
-const TUT = [
+let TUT = [
   { t: 'はじまり', scene: true, next: true, say: () => [
     '……あっ！ 来てくださったんですね、新しい首長さん！',
     `わたしは${GUIDE_NAME}。この「${S.name}」の、ただひとりの役場職員です。……役場は、まだないんですけどね。`,
@@ -267,6 +270,25 @@ function tutLines() { const st = TUT[S.tut], L = typeof st.say === 'function' ? 
 function typeLine(p, txt) { finishType(); if (!p) return; if (matchMedia('(prefers-reduced-motion: reduce)').matches) { p.textContent = txt; return; }
   let k = 0; U.typing = { p, txt, id: setInterval(() => { k += 2; p.textContent = txt.slice(0, k); if (k >= txt.length) finishType(); }, 28) }; }
 function finishType() { const t = U.typing; if (!t) return; clearInterval(t.id); t.p.textContent = t.txt; U.typing = null; }
+const TUT_ZERO = TUT;
+const reqT = () => { const r = typeof reqNow === 'function' && reqNow(); return r ? r.R : null; };
+const TUT_LEG = [
+  { t: 'はじまり', scene: true, next: true, say: () => { const L = LEGACY_TYPES.find(x => x.k === S.legacy) || {}; return [
+    'あっ、首長さん！ お待ちしていました。わたしはこの役場の職員、ミナトです。',
+    `前の首長さんが急にやめてしまって……今日から、あなたが「${S.name}」の首長です。`,
+    `この街は${L.n ? '「' + L.n + '」' : 'いろいろ困りごとを抱えている街'}。${L.d || ''}`,
+    `住民のみなさんや県から、依頼が${S.req.list.length}件届いています。ひとつずつ、期限までに片づけていきましょう！`]; } },
+  { t: '① 街を見て回る', tool: 'inspect', done: () => U.inspect >= 0, ok: 'そう、そうやって調べると、そのマスのことが分かります。',
+    say: ['まずは街を見て回りましょう。地図はドラッグで動かせて、ピンチやホイールで拡大できます。', '「調べる」を選んで、気になる建物をタップしてみてください。'] },
+  { t: '② 最初の依頼', tool: () => (reqT() || {}).tool || 'road', done: () => U.undo.length > 0, ok: '動きましたね！ 依頼の進み具合は、上のガイドにいつも出ています。',
+    say: () => { const r = reqT(); return r ? [`最初の依頼は、${r.from}からの「${r.t}」です。`, `「${r.b}」`, `期限は${r.m / 12}年。まずは道具を選んで、何かひとつ置いてみましょう。お金が足りなければ、「財政」タブの地方債で借りられます。`] : ['依頼はもう片づいているみたいです。好きなところを整備してみましょう。']; } },
+  { t: '③ 時間を進める', target: '.speed', done: () => S.month >= 3, ok: '時間が動きだしました。街の変化は「まちの声」タブでも分かりますよ。',
+    say: ['準備ができたら、上の ▶ で時間を進めます。', '建てたものは、道路とつながっていないと動きません。動かないときは「⚠️」で知らせます。'] },
+  { t: '④ 打診の箱', next: true, say: ['あと、ひとつだけ。となりの町や会社から「協定を結びませんか」「工場を建てたい」といった打診が来ることがあります。',
+    'この街では、作業のじゃまをしないよう、打診は画面の「📨 打診」にためておきます。手があいたときに押して、読んでください。', '2年ほうっておくと、打診は立ち消えになるので気をつけて。'] },
+  { t: 'あとは首長さんしだい！', next: true, say: () => [`依頼をすべて片づけたら、あとは自由に街を育ててください。${S.limit ? `${S.limit / 12}年たつと結果発表です。` : ''}`, `${S.name}の再出発、いっしょにがんばりましょう！`] },
+];
+function setTutSet() { TUT = S && S.mode === 'legacy' ? TUT_LEG : TUT_ZERO; }
 function tutOn() { return S && S.tut >= 0 && S.tut < TUT.length; }
 function syncWarnChip() { const c = $('#warnChip'); if (c && tutOn()) c.hidden = true; }
 function renderTut() {
@@ -275,15 +297,15 @@ function renderTut() {
   document.body.classList.toggle('tutoring', tutOn());
   if (!tutOn()) { el.hidden = true; return; }
   const st = TUT[S.tut]; el.hidden = false; $('#guide').hidden = true; if (U.tutLineFor !== S.tut) { U.tutLineFor = S.tut; U.tutLine = 0; }
-  const tool = st.tool && TOOLS.find(x => x.id === st.tool), mini = !U.tutOpen && ((st.tool && U.tool === st.tool) || (isPhone() && U.tutSeen === S.tut && !st.next) || (matchMedia('(max-width:900px)').matches && $('#side').classList.contains('open'))), key = S.tut + (mini ? 'm' : 'l' + (U.tutLine || 0));
+  const stTool = typeof st.tool === 'function' ? st.tool() : st.tool, tool = stTool && TOOLS.find(x => x.id === stTool), mini = !U.tutOpen && ((stTool && U.tool === stTool) || (isPhone() && U.tutSeen === S.tut && !st.next) || (matchMedia('(max-width:900px)').matches && $('#side').classList.contains('open'))), key = S.tut + (mini ? 'm' : 'l' + (U.tutLine || 0));
   el.classList.toggle('mini', mini);
   if (el.dataset.k !== key) {
     el.dataset.k = key;
     if (mini) { el.innerHTML = `<span class="tp">${S.tut ? `${S.tut}/${TUT.length - 1}` : ""}</span><b>${esc(st.t)}</b>${st.look ? '<button class="ghost" id="tLook2">つなぐ先</button>' : ''}${st.lookHam ? '<button class="ghost" id="tHam2">集落</button>' : ''}<button class="ghost" id="tOpen" aria-label="説明を開く">説明</button>`; if (st.look) el.querySelector('#tLook2').onclick = lookLink; if (st.lookHam) el.querySelector('#tHam2').onclick = lookHam; el.querySelector('#tOpen').onclick = () => { U.tutOpen = true; el.dataset.k = ''; renderTut(); }; }
     else { const lines = tutLines(), li = Math.min(U.tutLine || 0, lines.length - 1), last = li === lines.length - 1, happy = /！|やった|すてき|安心/.test(lines[li]);
       el.innerHTML = `<div class="vn" id="vnBox" role="button" tabindex="0" aria-label="${last ? '' : 'つづきを読む'}"><div class="face">${guideFace(happy ? 'smile' : '')}</div><div class="vtxt"><span class="vname">${GUIDE_NAME}<small>${S.tut ? `${S.tut} / ${TUT.length - 1}　${esc(st.t)}` : ''}</small></span><p id="vLine"></p>${last ? '' : '<span class="vmore" aria-hidden="true">▼</span>'}</div></div>
-      ${last ? `<div class="tb">${st.look ? '<button id="tLook">つなぐ先を見る</button>' : ''}${st.lookHam ? '<button id="tHam">集落を見る</button>' : ''}${(st.tool && U.tool === st.tool) || U.tutOpen ? '<button id="tMin">たたむ</button>' : ''}
-      ${tool && U.tool !== st.tool ? `<button class="primary" id="tGo">${esc(tool.name)}を選ぶ</button>` : ''}${st.next ? `<button class="primary" id="tNext">${S.tut === TUT.length - 1 ? 'はじめる！' : S.tut === 0 ? 'まかせて！' : 'なるほど'}</button>` : ''}${st.skip ? '<button id="tSkip">あとでやる</button>' : ''}
+      ${last ? `<div class="tb">${st.look ? '<button id="tLook">つなぐ先を見る</button>' : ''}${st.lookHam ? '<button id="tHam">集落を見る</button>' : ''}${(stTool && U.tool === stTool) || U.tutOpen ? '<button id="tMin">たたむ</button>' : ''}
+      ${tool && U.tool !== stTool ? `<button class="primary" id="tGo">${esc(tool.name)}を選ぶ</button>` : ''}${st.next ? `<button class="primary" id="tNext">${S.tut === TUT.length - 1 ? 'はじめる！' : S.tut === 0 ? 'まかせて！' : 'なるほど'}</button>` : ''}${st.skip ? '<button id="tSkip">あとでやる</button>' : ''}
       <button class="ghost" id="tEnd">チュートリアルを終える</button></div>` : `<div class="tb"><button class="ghost" id="tEnd">スキップ</button></div>`}`;
       typeLine(el.querySelector('#vLine'), lines[li]);
       const adv = () => { if (U.typing) { finishType(); return; } if (!last) { U.tutLine = li + 1; el.dataset.k = ''; renderTut(); } };
@@ -291,12 +313,12 @@ function renderTut() {
     el.classList.toggle('scene', !!st.scene && !mini); document.body.classList.toggle('tutScene', !!st.scene && !mini);
     const b = (id, fn) => { const e = el.querySelector(id); if (e) e.onclick = fn; };
     b('#tLook', lookLink); b('#tHam', lookHam);
-    b('#tGo', () => { U.tutOpen = false; setTool(st.tool); el.dataset.k = ''; renderTut(); }); b('#tNext', tutNext); b('#tSkip', () => { U.skipOk = true; tutNext(); });
+    b('#tGo', () => { U.tutOpen = false; setTool(stTool); el.dataset.k = ''; renderTut(); }); b('#tNext', tutNext); b('#tSkip', () => { U.skipOk = true; tutNext(); });
     b('#tMin', () => { U.tutOpen = false; U.tutSeen = S.tut; el.dataset.k = ''; renderTut(); });
-    b('#tEnd', () => { S.tut = -1; document.body.classList.remove('tutScene'); try { localStorage.setItem('zk-tut', '1'); } catch (e) { } renderTut(); renderGuide(); });
+    b('#tEnd', () => { S.tut = -1; document.body.classList.remove('tutScene'); try { localStorage.setItem(S.mode === 'legacy' ? 'zk-tutL' : 'zk-tut', '1'); } catch (e) { } renderTut(); renderGuide(); });
   }
-  const tgt = st.tool ? document.querySelector(`.tool[data-tool="${st.tool}"]`) : st.target ? document.querySelector(st.target) : null;
-  if (tgt && !(st.tool && U.tool === st.tool)) { tgt.classList.add('tut-hl'); if (!U.tutScrolled) { U.tutScrolled = 1; tgt.scrollIntoView({ block: 'nearest', inline: 'center' }); } }
+  const tgt = stTool ? document.querySelector(`.tool[data-tool="${stTool}"]`) : st.target ? document.querySelector(st.target) : null;
+  if (tgt && !(stTool && U.tool === stTool)) { tgt.classList.add('tut-hl'); if (!U.tutScrolled) { U.tutScrolled = 1; tgt.scrollIntoView({ block: 'nearest', inline: 'center' }); } }
 }
 // 隣町へのつなぎ方：いちばん近い町と、オレンジの丸（短い道路の先）を案内する
 // 失業の対策：今の需要に合わせて、効く手を案内する（需要がない用途を勧めない）
@@ -311,7 +333,7 @@ function lookHam() { const h = S.facs.find(f => f.t === 'cityhall'); if (S.hamle
   const w = Math.abs(x - h.x) + 14, hh = Math.abs(y - h.y) + 10, z = clamp(Math.min(R.vw / (w * TS), R.vh / (hh * TS)) * 0.6, 0.3, 2.2); centerOn((x + h.x) / 2, (y + h.y) / 2 + 30 / (z * TS), z); U.tutOpen = false; $('#tut').dataset.k = ''; renderTut(); }
 function lookLink() { const n = nearestNeighbor(), h = S.facs.find(f => f.t === 'cityhall'); if (!n || !h) return;
   const w = Math.abs(n.x - h.x) + 8, hh = Math.abs(n.y - h.y) + 8, z = clamp(Math.min(R.vw / (w * TS), R.vh / (hh * TS)) * 0.56, 0.25, 1.6); centerOn((n.x + h.x) / 2, (n.y + h.y) / 2 - 24 / (z * TS), z); /* 上のガイドとボタンに隠れないよう少し下げる */ U.tutOpen = false; $('#tut').dataset.k = ''; renderTut(); }
-function tutNext() { U.tutDone = U.skipOk ? -1 : S.tut; U.skipOk = false; S.tut++; U.tutScrolled = 0; U.tutOpen = false; if (S.tut >= TUT.length) { S.tut = -1; try { localStorage.setItem('zk-tut', '1'); } catch (e) { } } $('#tut').dataset.k = ''; renderTut(); renderGuide();
+function tutNext() { U.tutDone = U.skipOk ? -1 : S.tut; U.skipOk = false; S.tut++; U.tutScrolled = 0; U.tutOpen = false; if (S.tut >= TUT.length) { S.tut = -1; try { localStorage.setItem(S.mode === 'legacy' ? 'zk-tutL' : 'zk-tut', '1'); } catch (e) { } } $('#tut').dataset.k = ''; renderTut(); renderGuide();
   if (tutOn() && TUT[S.tut].look) setTimeout(lookLink, 400); if (tutOn() && TUT[S.tut].lookHam) setTimeout(lookHam, 400); } // ③に入ったら、役場とつなぐ先が1画面に入るよう自動で地図を動かす
 function tutCheck() { if (!tutOn()) return; const st = TUT[S.tut]; if (st.done && st.done()) { setStatus(`<b>できました！</b>　${esc(st.t.replace(/^[①-⑨]\s*/, ''))}`); tutNext(); } }
 
@@ -684,19 +706,21 @@ function legacyDialog(n0, back, bindBack) {
       <label><input type="radio" name="lim" value="0" checked>なし<br><small>好きなだけ遊ぶ</small></label>
       <label><input type="radio" name="lim" value="10">10年チャレンジ<br><small>10年たつと結果発表</small></label>
       <label><input type="radio" name="lim" value="20">20年チャレンジ<br><small>20年たつと結果発表</small></label></div></div>
+    <label class="chk"><input type="checkbox" id="tutChkL" ${(() => { try { return localStorage.getItem('zk-tutL') ? '' : 'checked'; } catch (e) { return 'checked'; } })()}> 役場職員ミナトの案内を受ける（はじめての人向け）</label>
     <div class="choices"><button class="primary" id="go">この街を引き継ぐ</button><button id="qPrev">ひとつ前へ</button>${back}</div>`, el => {
     let seed = seed0; const pv = el.querySelector('#preview'); drawPreview(pv, seed); const si = el.querySelector('#seedIn');
     el.querySelector('#reroll').onclick = () => { seed = ((Math.random() * TTYPES.length) | 0) * 1e6 + ((Math.random() * 1e6) | 0); si.value = seed; drawPreview(pv, seed); };
     si.oninput = () => { const v = parseInt(si.value.replace(/[^0-9]/g, ''), 10); if (v >= 0 && v < 1e9) { seed = v; drawPreview(pv, seed); } };
     el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog(); }; bindBack(el);
-    el.querySelector('#go').onclick = () => { const nm = el.querySelector('#nm').value.trim() || 'あさひ町', df = el.querySelector('input[name=df]:checked').value, lim = +el.querySelector('input[name=lim]:checked').value; closeModal(); startLegacy(seed, nm, df, lim); };
+    el.querySelector('#go').onclick = () => { const nm = el.querySelector('#nm').value.trim() || 'あさひ町', df = el.querySelector('input[name=df]:checked').value, lim = +el.querySelector('input[name=lim]:checked').value; closeModal(); startLegacy(seed, nm, df, lim, el.querySelector('#tutChkL').checked); };
   });
 }
-function startLegacy(seed, name, diff, lim) {
+function startLegacy(seed, name, diff, lim, tut) {
   modal('<h2>街を用意しています…</h2><p>道路と家を並べています。</p>', () => { });
   setTimeout(() => { const L = genLegacy(seed, name, diff); closeModal(); $('#title').hidden = true;
     U.undo = []; updUndo(); U.guideHide = null; afterLoad(); S.baseScore = score().total; setLimit(lim || 0); centerOnHall(); setSpeed(0); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = ''; setTool('inspect');
     const q = S.req, R0 = REQS[q.list[0]];
+    if (tut) { S.tut = 0; setTutSet(); $('#tut').dataset.k = ''; renderTut(); renderGuide(); landHint(); return; }
     modal(`<p class="cat">${esc(L.n)}</p><h2>${esc(S.name)}の首長になりました</h2><p>${esc(L.d)}</p>
       <div class="stats" style="margin:8px 0"><div class="stat"><span>人口</span><b class="num">${fmtN(D.tot.pop)}人</b></div><div class="stat"><span>資金</span><b class="num">${fmtMoney(S.funds)}</b></div><div class="stat"><span>失業率</span><b class="num">${pct(D.flow.unempRate)}</b></div></div>
       <h3>届いている依頼（${q.list.length}件・順番に届きます）</h3><ul class="ms">${q.list.map((k, i) => `<li><span class="ck">${i ? i + 1 : '▶'}</span><span>${esc(REQS[k].t)}</span><small>${esc(REQS[k].from)}・期限${REQS[k].m / 12}年</small></li>`).join('')}</ul>
@@ -707,7 +731,7 @@ function startLegacy(seed, name, diff, lim) {
 function landHint() { if (!isPortraitPhone()) return; try { if (sessionStorage.getItem('zk-land')) return; sessionStorage.setItem('zk-land', 1); } catch (e) { } toast('横画面がおすすめです', 'スマホを横にすると、地図を広く見ながら遊べます。'); }
 function startNew(seed, name, diff, tut, theme) {
   newState(seed, name, undefined, diff, theme); seedHamlet(); rebuildNetwork(); recomputeTotals(); U.undo = []; updUndo(); U.guideHide = null; afterLoad(); const r = S.hamlet != null ? S.hamlet : T.riverPath[Math.floor(T.riverPath.length * 0.55)]; centerOn(r % W + 2, (r / W) | 0, fitZoom() * (S.hamlet != null ? 2.6 : 1.6));
-  S.tut = tut ? 0 : -1; setSpeed(tut ? 0 : 1); if (!tut) HOOK.tip('start'); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = '';
+  S.tut = tut ? 0 : -1; setTutSet(); setSpeed(tut ? 0 : 1); if (!tut) HOOK.tip('start'); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = '';
   setTool('inspect'); landHint();
 }
 // タイトル画面：保存した街（なければ見本の街）の地図を背景にゆっくり動かす
@@ -727,7 +751,7 @@ function titleScreen() {
   el.hidden = false;
 }
 function fitZoom() { return Math.min(R.vw / (W * TS), R.vh / (H * TS)); }
-function afterLoad() { D.linesSeen = null; computeNames(); buildTerrain(); R.dirty = true; U.prevPop = D.tot.pop; renderTop(); renderPanel(true); const g = $('#guide'); g.dataset.k = ''; renderGuide(); }
+function afterLoad() { setTutSet(); U.inbox = []; renderInbox(); D.linesSeen = null; computeNames(); buildTerrain(); R.dirty = true; U.prevPop = D.tot.pop; renderTop(); renderPanel(true); const g = $('#guide'); g.dataset.k = ''; renderGuide(); }
 function save(silent) { try { localStorage.setItem(U.saveKey, JSON.stringify(serialize())); if (!silent) toast('保存しました', 'このブラウザに保存されます。'); } catch (e) { if (!silent) toast('保存できませんでした', 'このブラウザでは保存が使えないようです。'); } }
 function loadSaved() { try { const s = localStorage.getItem(U.saveKey); if (!s) return false; deserialize(JSON.parse(s)); U.undo = []; updUndo(); afterLoad(); centerOnHall(); return true; } catch (e) { return false; } }
 function centerOnHall() { const h = S.facs.find(f => f.t === 'cityhall'); if (h) centerOn(h.x + 1, h.y + 1, Math.max(1, fitZoom() * 1.6)); else centerOn(W / 2, H / 2, fitZoom() * 1.4); }
@@ -855,7 +879,7 @@ function help() {
 function resize() { const r = $('#mapwrap').getBoundingClientRect(); R.dpr = Math.min(2, devicePixelRatio || 1); R.vw = r.width; R.vh = r.height; R.cv.width = Math.round(r.width * R.dpr); R.cv.height = Math.round(r.height * R.dpr); clampCam(); R.dirty = true; }
 function frame(now) {
   if (S && U.speed && !U.modalOpen && $('#title').hidden && now - U.last > SPEEDS[U.speed]) {
-    U.last = now; tick(); R.dirty = true; renderTop(); checkLimit();
+    U.last = now; tick(); R.dirty = true; renderTop(); checkLimit(); renderInbox();
     if (S.month % 12 === 0) save(true);
   }
   if (S) { const dtc = Math.min(100, now - (U.lastFrame || now)); U.lastFrame = now; if (U.speed && !U.modalOpen) R.tclock = (R.tclock || 0) + dtc;
@@ -889,6 +913,7 @@ function boot(data) {
   $('#rideOff').onclick = () => stopRide();
   $('#styleBtn').onclick = () => { R.style = { web: 'atlas', atlas: 'topo', topo: 'web' }[R.style]; try { localStorage.setItem('zk-style', R.style); } catch (e) { } applyStyle(); }; applyStyle();
   $('#menuBtn').onclick = menu; $('#sideBtn').onclick = () => { if (matchMedia('(min-width:901px) and (min-height:501px)').matches) setDock(!document.body.classList.contains('dock')); else $('#side').classList.toggle('open'); }; $('#sideClose').onclick = () => { closeSide(); renderTop(); };
+  $('#inboxChip').onclick = openInbox;
   $('#warnChip').onclick = () => { U.tab = 'ov'; renderTabs(); openSide(); renderPanel(true); renderTop(); };
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' && !U.evq.length && !$('#mBody').querySelector('[data-k]') && $('#mBody').querySelector('[data-close]')) closeModal(); });
   window.claude?.hot?.snapshot?.(() => S ? { save: serialize(), cam: R.cam, tool: U.tool, tab: U.tab, speed: U.speed } : {});
