@@ -448,3 +448,15 @@ body.walking #guide,body.walking #warnChip,body.walking #tipChip,body.walking #i
 @media (hover:hover) and (pointer:fine){#walkPad{opacity:.85}}
 @media (max-width:600px){#walkHud{top:8px;font-size:13px;width:calc(100% - 16px)}#walkPad{right:56px;bottom:70px;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,48px)}#walkPad button{width:48px;height:48px}}
 @media (orientation:landscape) and (max-height:500px){#walkHud{left:auto;right:8px;transform:none;top:8px;max-width:46%;padding:6px 10px;font-size:12px}#walkPad{bottom:10px;right:60px}}
+
+/* 目線モード */
+#v3{position:absolute;inset:0;width:100%;height:100%;z-index:5;touch-action:none;cursor:grab}
+#v3[hidden]{display:none}
+body.fp #ovBar,body.fp #zoomBtns,body.fp #status,body.fp #toasts{display:none!important}
+body.fp #walkHud{z-index:7}body.fp #walkPad{z-index:7}
+
+body.fp #walkHud{flex-direction:row;align-items:center;gap:10px;padding:6px 8px 6px 12px;max-width:min(560px,calc(100% - 16px))}
+body.fp #walkHud small{display:none}
+body.fp #walkHud .wbtns{flex-wrap:nowrap}body.fp #walkHud .wbtns button{min-height:38px;padding:0 10px;font-size:13px;white-space:nowrap}
+@media (max-width:600px){body.fp #walkHud{flex-direction:column;align-items:stretch;gap:6px;width:calc(100% - 16px);font-size:12px;line-height:1.35}body.fp #walkTxt br{display:none}body.fp #walkTxt span{margin-left:6px}body.fp #walkHud .wbtns button{flex:1;min-height:36px}}
+body.fp #ride{z-index:7}

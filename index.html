@@ -48,9 +48,10 @@
     <div id="cfm" hidden role="group" aria-label="確認"><span id="cfmTxt"></span><button id="cfmNo">❌ やめる</button><button id="cfmOk" class="primary">✅ 決定</button></div>
     <button id="routeBtn" hidden>引き方：自動ルート</button>
     <div id="toasts"></div>
-    <div id="walkHud" hidden role="status" aria-live="polite"><div id="walkTxt"></div><div class="wbtns"><button id="walkSt" hidden>駅名標</button><button id="walkOff" class="primary">歩くのをやめる</button></div></div>
+    <div id="walkHud" hidden role="status" aria-live="polite"><div id="walkTxt"></div><div class="wbtns"><button id="walkFp">👁 目線で見る</button><button id="walkNight" hidden>🌙 夜</button><button id="walkSt" hidden>駅名標</button><button id="walkOff" class="primary">歩くのをやめる</button></div></div>
+    <canvas id="v3" hidden aria-label="歩いている場所から見た景色"></canvas>
     <div id="walkPad" hidden aria-label="歩く向き"><button data-wd="0,-1" aria-label="上へ">▲</button><button data-wd="-1,0" aria-label="左へ">◀</button><button data-wd="0,1" aria-label="下へ">▼</button><button data-wd="1,0" aria-label="右へ">▶</button></div>
-    <div id="ride" hidden role="status" aria-live="polite"><span id="rideTxt"></span><button id="rideOff">降りる</button></div>
+    <div id="ride" hidden role="status" aria-live="polite"><span id="rideTxt"></span><button id="rideFp">👁 車窓</button><button id="rideView" hidden>前を見る</button><button id="rideOff">降りる</button></div>
     <div id="zoomBtns"><button id="zIn" aria-label="拡大">＋</button><button id="zOut" aria-label="縮小">−</button></div>
   </main>
   <aside id="side">
@@ -89,6 +90,7 @@
 <script src="js/voices.js"></script>
 <script src="js/demo.js"></script>
 <script src="js/detail.js"></script>
+<script src="js/view3d.js"></script>
 <script src="js/render.js"></script>
 <script src="js/ui.js"></script>
 </body>
