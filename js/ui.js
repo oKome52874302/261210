@@ -78,7 +78,7 @@ const TOOL_OV = { cityhall: 'site', well: 'gw', levee: 'flood', waterworks: 'gw'
 function setOverlay(k, user) { R.ov = k; if (user) U.userOv = k; $('#ovSel').value = k; const o = OVS[k];
   $('#legend').innerHTML = o.leg ? o.leg.map(([c, t]) => `<span class="lg"><i style="background:${c}"></i>${esc(t)}</span>`).join('') : o.ramp ? `<span>${o.lo()}</span><i style="background:linear-gradient(90deg,${o.ramp.map(c => c.length > 7 ? 'transparent' : c).join(',')})"></i><span>${o.hi()}</span>` : ''; R.dirty = true; }
 function setTool(id) {
-  if (R.follow) stopRide();
+  if (R.follow) stopRide(); if (R.walk && id !== 'walk') stopWalk();
   if (U.pending) clearPending(true);
   U.tool = id; setOverlay(TOOL_OV[id] || U.userOv || 'none');
   $('#routeBtn').hidden = !['road', 'avenue', 'rail'].includes(id); document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === id)); R.preview = null; R.dirty = true; if ($('#tut')) { $('#tut').dataset.k = ''; }
@@ -113,7 +113,7 @@ function bindInput() {
     const dr = U.drag; const t = TOOLS.find(x => x.id === U.tool);
     if (dr) {
       if (Math.hypot(e.offsetX - dr.sx, e.offsetY - dr.sy) > 6) dr.moved = true;
-      if (dr.pan || ((t.kind === 'inspect' || t.kind === 'place' || t.kind === 'pin') && dr.moved)) { if (R.follow) stopRide(); dr.pan = true; R.cam.x -= (e.offsetX - dr.lx) / R.cam.z; R.cam.y -= (e.offsetY - dr.ly) / R.cam.z; clampCam(); dr.lx = e.offsetX; dr.ly = e.offsetY; R.dirty = true; return; }
+      if (dr.pan || ((t.kind === 'inspect' || t.kind === 'place' || t.kind === 'pin' || t.kind === 'walk') && dr.moved)) { if (R.follow) stopRide(); dr.pan = true; R.cam.x -= (e.offsetX - dr.lx) / R.cam.z; R.cam.y -= (e.offsetY - dr.ly) / R.cam.z; clampCam(); dr.lx = e.offsetX; dr.ly = e.offsetY; R.dirty = true; return; }
       dr.lx = e.offsetX; dr.ly = e.offsetY;
       if (inMap || true) updatePreview(dr.tx, dr.ty, clamp(tx, 0, W - 1), clamp(ty, 0, H - 1));
     } else if (t.kind === 'place' && inMap && !U.pending) updatePreview(tx, ty, tx, ty);
@@ -124,6 +124,7 @@ function bindInput() {
     const t = TOOLS.find(x => x.id === U.tool);
     if (dr.pan && dr.moved) return;
     const [tx, ty] = screenToTile(e.offsetX, e.offsetY); const ex = clamp(tx, 0, W - 1), ey = clamp(ty, 0, H - 1);
+    if (t.kind === 'walk') { if (R.walk) R.walk.goal = [R.cam.x + e.offsetX / R.cam.z, R.cam.y + e.offsetY / R.cam.z]; else startWalk(ex, ey); return; }
     if (t.kind === 'inspect' && !tutOn()) { const hit = trainHit(R.cam.x + e.offsetX / R.cam.z, R.cam.y + e.offsetY / R.cam.z); if (hit) { startRide(hit); return; } }
     if (t.kind === 'inspect') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) { U.inspect = ty * W + tx; R.sel = U.inspect; if (tutOn() && isPhone() && TUT[S.tut].tool && TUT[S.tut].tool !== 'inspect') { hoverInfo(U.inspect); const my = U.stId = (U.stId || 0) + 1; setTimeout(() => { if (U.stId === my) setStatus(''); }, 2500); R.dirty = true; return; } openSide(); U.tab = 'ov'; renderTabs(); renderPanel(true); R.dirty = true; } return; }
     if (dr.pan) return;
@@ -137,13 +138,15 @@ function bindInput() {
   cv.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
   addEventListener('keydown', e => {
     if (e.target.matches('input,select,textarea')) return;
+    if (R.walk && !U.modalOpen) { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'w', 'a', 's', 'd'].includes(k)) { e.preventDefault(); U.wkeys.add(k); return; } }
     if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); return; }
     if (e.key === 'Enter' && U.pending && !U.modalOpen) { e.preventDefault(); confirmPending(); return; }
     if (e.key === 'Escape') { if (U.modalOpen) closeModal(); else if (U.pending) clearPending(); else setTool('inspect'); }
     if (e.key === ' ') { e.preventDefault(); U.space = true; if (!e.repeat) setSpeed(U.speed ? 0 : (U.prevSpeed || 1)); }
     if (e.key === '+' || e.key === ';') zoomAt(R.vw / 2, R.vh / 2, 1.25); if (e.key === '-') zoomAt(R.vw / 2, R.vh / 2, 0.8);
   });
-  addEventListener('keyup', e => { if (e.key === ' ') U.space = false; });
+  addEventListener('keyup', e => { if (e.key === ' ') U.space = false; if (U.wkeys) U.wkeys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key); });
+  addEventListener('blur', () => { if (U.wkeys) U.wkeys.clear(); U.padDir = null; });
   try { U.quick = !!localStorage.getItem('zk-quick'); U.tipsOn = localStorage.getItem('zk-tips') === '1'; U.bubbles = localStorage.getItem('zk-bubble') !== '0'; } catch (e) { U.bubbles = true; }
   document.body.classList.toggle('notips', !U.tipsOn);
   $('#cfmOk').onclick = confirmPending; $('#cfmNo').onclick = () => clearPending();
@@ -405,6 +408,29 @@ function startRide(hit) {
   const L = D.lines && D.lines.find(l => l.id === hit.id); if (!L) return; R.follow = hit; if (!U.speed) setSpeed(1);
   if (R.cam.z < 1.6) { const s = trainState(L, hit.k); centerOn(s.x / TS, s.y / TS, 2); }
   $('#ride').hidden = false; document.body.classList.add('riding'); U.rideTxt = ''; R.dirty = true; closeSide && isPhone() && closeSide();
+}
+/* ---------- 街を歩く ---------- */
+function startWalk(tx, ty) {
+  const p = walkSpawn(tx, ty); if (!p) { setStatus('<span class="warn">ここには降りられません</span>'); return; }
+  R.walk = { x: (p[0] + 0.5) * TS, y: (p[1] + 0.5) * TS, a: -Math.PI / 2, dist: 0, goal: null }; R.npcs = [];
+  centerOn(p[0] + 0.5, p[1] + 0.5, Math.max(R.cam.z, isPhone() ? 4 : 4.6)); $('#walkHud').hidden = false; $('#walkPad').hidden = false; document.body.classList.add('walking');
+  if (isPhone()) closeSide(); U.walkTxt = ''; U.wkeys = new Set(); U.padDir = null; R.dirty = true; walkHud(true);
+  setStatus('行きたい場所をタップすると歩きます。矢印キー・WASD・十字ボタンでも歩けます。');
+}
+function stopWalk() { R.walk = null; R.npcs = []; $('#walkHud').hidden = true; $('#walkPad').hidden = true; document.body.classList.remove('walking'); R.dirty = true; if (U.tool === 'walk') setTool('inspect'); }
+function walkDir() { const k = U.wkeys || new Set(); let dx = 0, dy = 0;
+  if (k.has('ArrowLeft') || k.has('a')) dx--; if (k.has('ArrowRight') || k.has('d')) dx++; if (k.has('ArrowUp') || k.has('w')) dy--; if (k.has('ArrowDown') || k.has('s')) dy++;
+  if (U.padDir) { dx += U.padDir[0]; dy += U.padDir[1]; } return [Math.sign(dx), Math.sign(dy)]; }
+function walkFrame(now) {
+  const dt = Math.min(100, now - (U.walkAt || now)); U.walkAt = now; const moved = walkStep(dt, walkDir()), w = R.walk;
+  if (moved || U.walkFollow) { const cx = R.cam.x + R.vw / R.cam.z / 2, cy = R.cam.y + R.vh / R.cam.z / 2, k = moved ? 0.2 : 0.12; R.cam.x += (w.x - cx) * k; R.cam.y += (w.y - cy) * k; clampCam(); U.walkFollow = moved || Math.hypot(w.x - cx, w.y - cy) > 2; }
+  R.dirty = true; if (now - (U.walkHudAt || 0) > 250) { U.walkHudAt = now; walkHud(); }
+}
+function walkHud(force) {
+  const w = R.walk; if (!w) return; const o = walkInfo(), km = w.dist / TS * 0.1;
+  const near = o.near ? `<br><span class="wnear">${{ conv: '🏪', sup: '🛒', bank: '🏦', gas: '⛽', rest: '🍴', post: '📮', temple: '🛕', shrine: '⛩️' }[o.near.type] || '📍'} ${esc(o.near.name)} の前</span>` : '';
+  const txt = `<b>📍 ${esc(o.addr)}</b><br><span>${esc(o.what)}</span>${near}${o.st ? `<br><span class="wnear">🚉 ${esc(facName(o.st))}</span>` : ''}<small>歩いた距離 ${km < 1 ? Math.round(km * 1000) + 'm' : km.toFixed(1) + 'km'}</small>`;
+  if (txt !== U.walkTxt || force) { U.walkTxt = txt; $('#walkTxt').innerHTML = txt; const sb = $('#walkSt'); sb.hidden = !o.st; U.walkStF = o.st; }
 }
 function stopRide() { R.follow = null; $('#ride').hidden = true; document.body.classList.remove('riding'); R.dirty = true; }
 function rideFrame(now) {
@@ -884,7 +910,7 @@ function frame(now) {
   }
   if (S) { const dtc = Math.min(100, now - (U.lastFrame || now)); U.lastFrame = now; if (U.speed && !U.modalOpen) R.tclock = (R.tclock || 0) + dtc;
     if (R.trains && U.speed && !U.modalOpen && now - (R.lastTrain || 0) > (R.follow ? 33 : 60)) { R.lastTrain = now; R.dirty = true; }
-    if (R.follow) rideFrame(now);
+    if (R.follow) rideFrame(now); if (R.walk) walkFrame(now);
     runEvents(); flushTips(now); if (U.tabsDirty) { U.tabsDirty = false; renderTabs(); } if (D.namesVer !== D.ver && now - (U.lastNames || 0) > 700) { U.lastNames = now; computeNames(); R.dirty = true; } if (R.dirty || R.anim) draw(); if (U.ver !== D.ver && now - (U.lastPanel || 0) > 500) { U.ver = D.ver; U.lastPanel = now; renderPanel(); renderGuide(); }
     if (now - (U.lastTut || 0) > 400) { U.lastTut = now; tutCheck(); renderTut(); } }
   requestAnimationFrame(frame);
@@ -911,6 +937,10 @@ function boot(data) {
   try { R.night = localStorage.getItem('zk-night') === '1'; } catch (e) { } applyNight();
   $('#nightBtn').onclick = () => { R.night = !R.night; try { localStorage.setItem('zk-night', R.night ? '1' : '0'); } catch (e) { } applyNight(); };
   $('#rideOff').onclick = () => stopRide();
+  $('#walkOff').onclick = () => stopWalk(); $('#walkSt').onclick = () => { if (U.walkStF) stationSign(U.walkStF.id); };
+  document.querySelectorAll('#walkPad [data-wd]').forEach(b => { const d = b.dataset.wd.split(',').map(Number);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); U.padDir = d; });
+    const end = () => { if (U.padDir === d) U.padDir = null; }; b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('lostpointercapture', end); });
   $('#styleBtn').onclick = () => { R.style = { web: 'atlas', atlas: 'topo', topo: 'web' }[R.style]; try { localStorage.setItem('zk-style', R.style); } catch (e) { } applyStyle(); }; applyStyle();
   $('#menuBtn').onclick = menu; $('#sideBtn').onclick = () => { if (matchMedia('(min-width:901px) and (min-height:501px)').matches) setDock(!document.body.classList.contains('dock')); else $('#side').classList.toggle('open'); }; $('#sideClose').onclick = () => { closeSide(); renderTop(); };
   $('#inboxChip').onclick = openInbox;

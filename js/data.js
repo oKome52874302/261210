@@ -44,6 +44,7 @@ const FDEF = {
 // 道具
 const TOOLS = [
   { g: '操作', id: 'inspect', name: '調べる', glyph: '?', kind: 'inspect', desc: 'マスの情報を見る。ドラッグで地図を動かす。' },
+  { g: '操作', id: 'walk', name: '歩く', glyph: '歩', kind: 'walk', desc: '地図をタップした場所に降りて、街を歩けます。行きたい場所をタップするか、矢印キー・WASD・画面の十字ボタンで歩きます。' },
   { g: '操作', id: 'pin', name: '書き込み', glyph: '✎', kind: 'pin', desc: '地図に好きな名前やメモを書き込む。タップで置く・もう一度タップで直す。お金はかからない。' },
   { g: '基盤', id: 'road', name: '道路', glyph: '━', kind: 'path', cost: 1000, desc: '2車線道路。1マス約1,000万円（傾斜・森林で増額、橋は約1.5億円）。' },
   { g: '基盤', id: 'avenue', name: '幹線道路', glyph: '═', kind: 'path', cost: 2800, desc: '4車線。交通容量は約3倍。' },

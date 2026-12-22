@@ -434,3 +434,17 @@ body.riding #guide,body.riding #warnChip,body.riding #tipChip{display:none!impor
 @media (max-width:600px){#inboxChip{top:auto;bottom:118px;right:8px}}
 @media (orientation:landscape) and (max-height:500px){#inboxChip{top:auto;bottom:60px;right:60px}}
 @media (max-width:600px){#tut.scene{bottom:50%;transform:translate(-50%,50%)}}
+
+/* 街を歩く */
+#walkHud{position:absolute;left:50%;transform:translateX(-50%);top:12px;z-index:6;display:flex;flex-direction:column;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.2);max-width:min(340px,calc(100% - 24px));font-size:14px;line-height:1.5}
+#walkHud[hidden],#walkPad[hidden]{display:none}
+#walkHud b{font-size:15px}#walkHud small{display:block;color:var(--mute);margin-top:2px}#walkHud .wnear{font-weight:700;color:#1a73e8}
+#walkHud .wbtns{display:flex;gap:8px;flex-wrap:wrap}#walkHud .wbtns button{min-height:40px}
+#walkPad{position:absolute;right:70px;bottom:22px;z-index:6;display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(2,52px);gap:6px}
+#walkPad button{width:52px;height:52px;border-radius:14px;font-size:18px;background:var(--panel);border:1px solid var(--line);box-shadow:0 3px 10px rgba(0,0,0,.18);touch-action:none;user-select:none;-webkit-user-select:none}
+#walkPad button:nth-child(1){grid-column:2;grid-row:1}#walkPad button:nth-child(2){grid-column:1;grid-row:2}#walkPad button:nth-child(3){grid-column:2;grid-row:2}#walkPad button:nth-child(4){grid-column:3;grid-row:2}
+#walkPad button:active{background:#d2e3fc}
+body.walking #guide,body.walking #warnChip,body.walking #tipChip,body.walking #inboxChip{display:none!important}
+@media (hover:hover) and (pointer:fine){#walkPad{opacity:.85}}
+@media (max-width:600px){#walkHud{top:8px;font-size:13px;width:calc(100% - 16px)}#walkPad{right:56px;bottom:70px;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,48px)}#walkPad button{width:48px;height:48px}}
+@media (orientation:landscape) and (max-height:500px){#walkHud{left:auto;right:8px;transform:none;top:8px;max-width:46%;padding:6px 10px;font-size:12px}#walkPad{bottom:10px;right:60px}}

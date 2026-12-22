@@ -249,6 +249,7 @@ function draw() {
     const fk = D.facAt[i]; if (fk >= 0 && !fdone.has(fk)) { const f = S.facs[fk]; if (f.y + FDEF[f.t].h - 1 === y && f.x + FDEF[f.t].w - 1 === x) { fdone.add(fk); (at ? drawFacilityAtlas : drawFacility)(g, f); } }
   }
   for (let k = 0; k < S.facs.length; k++) if (!fdone.has(k)) { const f = S.facs[k]; const d = FDEF[f.t]; if (f.x + d.w - 1 >= x0 && f.x <= x1 && f.y + d.h - 1 >= y0 && f.y <= y1) (at ? drawFacilityAtlas : drawFacility)(g, f); }
+  if (!(R.ls > 1)) drawDetailWorld(g, x0, y0, x1, y1);
   if (S.bus && S.bus.length) { g.lineCap = 'round'; g.lineJoin = 'round';
     S.bus.forEach((r, k) => { const off = (k % 3 - 1) * 2.4, col = BUSC[(r.no - 1) % BUSC.length]; g.beginPath();
       r.path.forEach((i, n) => { const x = (i % W) * TS + TS / 2 + off, y = ((i / W) | 0) * TS + TS / 2 + off; n ? g.lineTo(x, y) : g.moveTo(x, y); });
@@ -260,6 +261,7 @@ function draw() {
       g.fillStyle = R.dark ? '#e8eef0' : '#26292b'; g.beginPath(); g.arc(sx, sy, 3.2, 0, 7); g.fill(); g.fillStyle = R.dark ? '#26292b' : '#fff'; g.beginPath(); g.arc(sx, sy, 1.3, 0, 7); g.fill(); } }
   if (R.night) drawNight(g, x0, y0, x1, y1);
   drawTrains(g);
+  drawWalk(g);
   // オーバーレイ
   if (R.ov !== 'none') drawOverlay(g);
   // 選択・ホバー・プレビュー
@@ -270,10 +272,10 @@ function draw() {
       if (d.r) { g.setLineDash([5, 4]); g.beginPath(); g.arc((pv.x + d.w / 2) * TS, (pv.y + d.h / 2) * TS, d.r * TS, 0, 7); g.stroke(); g.setLineDash([]); } }
   }
   if (R.sel >= 0) { g.strokeStyle = '#d6127e'; g.lineWidth = 2; g.strokeRect((R.sel % W) * TS + 1, ((R.sel / W) | 0) * TS + 1, TS - 2, TS - 2); }
-  if (R.hover >= 0 && !R.preview) { g.strokeStyle = R.dark ? 'rgba(255,255,255,.7)' : 'rgba(19,36,46,.6)'; g.lineWidth = 1; g.strokeRect((R.hover % W) * TS + .5, ((R.hover / W) | 0) * TS + .5, TS - 1, TS - 1); }
+  if (R.hover >= 0 && !R.preview && !R.walk) { g.strokeStyle = R.dark ? 'rgba(255,255,255,.7)' : 'rgba(19,36,46,.6)'; g.lineWidth = 1; g.strokeRect((R.hover % W) * TS + .5, ((R.hover / W) | 0) * TS + .5, TS - 1, TS - 1); }
   // 隣接市町のラベル（画面座標）
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawLabels(g);
+  drawLabels(g); if (!(R.ls > 1)) { drawDetailLabels(g); drawScaleBar(g); }
   for (const nb of S.neighbors) {
     if (!nb.stub) continue; const sx = (nb.ex * TS + TS / 2 - cam.x) * cam.z, sy = (nb.ey * TS + TS / 2 - cam.y) * cam.z;
     const txt = `${nb.name}  ${nb.dist}km`; g.font = '700 13px "BIZ UDPGothic",sans-serif'; const tw = g.measureText(txt).width + 26;
@@ -437,7 +439,7 @@ function drawOverlay(g) {
 function screenToTile(sx, sy) { const wx = R.cam.x + sx / R.cam.z, wy = R.cam.y + sy / R.cam.z; return [Math.floor(wx / TS), Math.floor(wy / TS)]; }
 function clampCam() { const c = R.cam, mw = W * TS, mh = H * TS, vw = R.vw / c.z, vh = R.vh / c.z;
   c.x = vw >= mw ? (mw - vw) / 2 : clamp(c.x, -vw * 0.3, mw - vw * 0.7); c.y = vh >= mh ? (mh - vh) / 2 : clamp(c.y, -vh * 0.3, mh - vh * 0.7); }
-function zoomAt(sx, sy, f) { const c = R.cam, wx = c.x + sx / c.z, wy = c.y + sy / c.z; c.z = clamp(c.z * f, 0.35, 4); c.x = wx - sx / c.z; c.y = wy - sy / c.z; clampCam(); R.dirty = true; }
+function zoomAt(sx, sy, f) { const c = R.cam, wx = c.x + sx / c.z, wy = c.y + sy / c.z; c.z = clamp(c.z * f, 0.35, 7); c.x = wx - sx / c.z; c.y = wy - sy / c.z; clampCam(); R.dirty = true; }
 function centerOn(tx, ty, z) { const c = R.cam; if (z) c.z = z; c.x = tx * TS - R.vw / c.z / 2; c.y = ty * TS - R.vh / c.z / 2; clampCam(); R.dirty = true; }
 
 /* ---------- 道路地図スタイル（空想地図風） ---------- */
@@ -448,6 +450,7 @@ function drawLotWeb(g, i, x, y) { // ナビ地図の街区：うすい面＋拡�
   const z = S.zone[i], l = S.lvl[i], X = x * TS, Y = y * TS, dk = R.dark, c = LOTW[z], h = hash2(x, y, 7);
   g.fillStyle = dk ? c[2] : c[0]; g.fillRect(X, Y, TS, TS);
   if (R.cam.z < 1.3) return;
+  if (R.cam.z >= DZ.shape && !(R.ls > 1)) return detailLot(g, i, x, y, z, l, c, dk);
   g.fillStyle = dk ? c[3] : c[1]; g.strokeStyle = dk ? 'rgba(255,255,255,.06)' : 'rgba(60,64,67,.12)'; g.lineWidth = 0.8;
   const bx = (x0, y0, w, d) => { g.beginPath(); g.rect(X + x0, Y + y0, w, d); g.fill(); g.stroke(); };
   if (z === 1) { const s = [0, 6, 8, 10][l]; bx(3 + h * (TS - 6 - s), 3 + hash2(x, y, 9) * (TS - 6 - s), s, s * 0.85); }
@@ -517,7 +520,7 @@ function hamletTarget() { /* チュートリアル②：まだつながってい
   if (S.hamlet == null || !hasHall() || D.mainComp < 0 || D.accDist[S.hamlet] === 0 || !(S.tut >= 0 && S.tut <= 2)) return null;
   const h = S.facs.find(f => f.t === 'cityhall'), y = (S.hamlet / W) | 0, x = S.hamlet % W, ex = h.x < x ? x - 5 : x + 5; return { x: ex, y }; }
 function drawLinkTargets(g, cam) {
-  const hm = hamletTarget(); if (hm && R.ls <= 1) { const still = matchMedia('(prefers-reduced-motion: reduce)').matches, t = still ? 0.4 : (performance.now() % 1500) / 1500, sx = (hm.x * TS + TS / 2 - cam.x) * cam.z, sy = (hm.y * TS + TS / 2 - cam.y) * cam.z;
+  const hm = hamletTarget(); if (hm && !(R.ls > 1)) { const still = matchMedia('(prefers-reduced-motion: reduce)').matches, t = still ? 0.4 : (performance.now() % 1500) / 1500, sx = (hm.x * TS + TS / 2 - cam.x) * cam.z, sy = (hm.y * TS + TS / 2 - cam.y) * cam.z;
     g.strokeStyle = `rgba(255,109,0,${(1 - t) * 0.9})`; g.lineWidth = 3; g.beginPath(); g.arc(sx, sy, 8 + t * 16, 0, 7); g.stroke();
     g.fillStyle = '#ff6d00'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, 7, 0, 7); g.fill(); g.stroke();
     const txt = '集落の道はここ', tw = (g.font = '700 13px "BIZ UDPGothic",sans-serif', g.measureText(txt).width + 16), bx = clamp(sx - tw / 2, 6, R.vw - tw - 6), by = clamp(sy + 18, 6, R.vh - 32);
@@ -535,7 +538,7 @@ function drawLinkTargets(g, cam) {
   return !still;
 }
 function drawLabels(g) {
-  if (!D.labels) return; const cam = R.cam, z = cam.z, a = A(), boxes = [], k = R.ls || 1;
+  R.lblBoxes = []; if (!D.labels) return; const cam = R.cam, z = cam.z, a = A(), boxes = R.lblBoxes, k = R.ls || 1;
   const hit = b => { for (const o of boxes) if (b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) return true; return false; };
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
   for (const L of D.labels) {
