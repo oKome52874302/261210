@@ -166,3 +166,35 @@ function walkInfo() {
   let sd = 2.2; for (const f of S.facs) if (f.t === 'station') { const d = Math.hypot(f.x + 0.5 - w.x / TS, f.y + 0.5 - w.y / TS); if (d < sd) { sd = d; out.st = f; } }
   return out;
 }
+
+/* ---------- 景観（並木・桜並木・アーケード・遊歩道・広場・花壇） ---------- */
+function decoGroups() { /* アーケードのまとまりごとに名前を付ける（街が変わったら作り直す） */
+  if (R.decoG && R.decoG.ver === D.ver) return R.decoG.list; const seen = new Uint8Array(N), list = [];
+  const fount = new Set();
+  for (let i0 = 0; i0 < N; i0++) { const k0 = S.deco[i0]; if ((k0 !== 3 && k0 !== 5) || seen[i0]) continue; const q = [i0], cells = []; seen[i0] = 1;
+    while (q.length) { const i = q.pop(); cells.push(i); const x = i % W, y = (i / W) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (S.deco[j] === k0 && !seen[j]) { seen[j] = 1; q.push(j); } } }
+    if (k0 === 5) { if (cells.length >= 6) { let sx = 0, sy = 0; for (const c of cells) { sx += c % W; sy += (c / W) | 0; } sx /= cells.length; sy /= cells.length; let best = cells[0], bd = 1e9; for (const c of cells) { const d = Math.hypot(c % W - sx, ((c / W) | 0) - sy); if (d < bd) { bd = d; best = c; } } fount.add(best); } continue; }
+    const mid = cells[Math.floor(cells.length / 2)]; list.push({ cells, mid, name: (S.names && S.names['arc' + mid]) || townAt(mid).replace(/[0-9０-９一二三四五六七八九十]+丁目$/, '') + '商店街' }); }
+  R.decoG = { ver: D.ver, list, fount }; return list;
+}
+function drawDeco(g, x0, y0, x1, y1) {
+  if (!S.deco) return; const dk = R.dark, z = R.cam.z, segs = [];
+  const has = (x, y, k) => x >= 0 && y >= 0 && x < W && y < H && S.deco[y * W + x] === k, rd = (x, y) => x >= 0 && y >= 0 && x < W && y < H && S.road[y * W + x] > 0;
+  for (let y = Math.max(0, y0 - 1); y <= Math.min(H - 1, y1 + 1); y++) for (let x = Math.max(0, x0 - 1); x <= Math.min(W - 1, x1 + 1); x++) {
+    const i = y * W + x, k = S.deco[i]; if (!k) continue; const X = x * TS, Y = y * TS, h = hash2(x, y, 51);
+    if (k === 5) { g.fillStyle = dk ? '#4a4740' : '#ece5d6'; g.fillRect(X, Y, TS, TS); if (z > 1.4) { g.strokeStyle = dk ? 'rgba(0,0,0,.25)' : 'rgba(150,130,100,.22)'; g.lineWidth = 0.5; g.strokeRect(X + 0.5, Y + 0.5, TS / 2 - 1, TS / 2 - 1); g.strokeRect(X + TS / 2 + 0.5, Y + TS / 2 + 0.5, TS / 2 - 1, TS / 2 - 1); }
+      if (decoGroups() && R.decoG.fount.has(i)) { g.fillStyle = '#fff'; g.beginPath(); g.arc(X + 8, Y + 8, 6.5, 0, 7); g.fill(); g.fillStyle = dk ? '#4f8fc0' : '#8cc8f0'; g.beginPath(); g.arc(X + 8, Y + 8, 5, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(X + 8, Y + 8, 1.6, 0, 7); g.fill(); } }
+    else if (k === 6) { g.fillStyle = dk ? '#2f4a2a' : '#cfe6b6'; g.fillRect(X, Y, TS, TS); const pal = ['#f06292', '#ffca28', '#ba68c8', '#ef5350', '#ffffff', '#ff8a65'];
+      for (let q = 0; q < 2; q++) { g.fillStyle = pal[Math.floor(hash2(x * 3 + q, y, 52) * pal.length)]; g.globalAlpha = dk ? 0.7 : 1; g.beginPath(); g.ellipse(X + 4 + hash2(x, y * 3 + q, 53) * 8, Y + 4 + hash2(x * 7 + q, y, 54) * 8, 4.2, 3, h * 3, 0, 7); g.fill(); } g.globalAlpha = 1; }
+    else if (k === 4) { let any = false; for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) if (has(x + dx, y + dy, 4)) { segs.push([X + 8, Y + 8, X + 8 + dx * TS, Y + 8 + dy * TS]); any = true; }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (rd(x + dx, y + dy)) segs.push([X + 8, Y + 8, X + 8 + dx * 8, Y + 8 + dy * 8]); if (!any) segs.push([X + 8, Y + 8, X + 8.01, Y + 8]); }
+    else if (k === 3) { const horiz = rd(x - 1, y) || rd(x + 1, y); g.fillStyle = dk ? 'rgba(160,110,60,.55)' : 'rgba(246,196,120,.82)'; g.fillRect(X, Y, TS, TS); g.fillStyle = dk ? 'rgba(220,160,90,.4)' : 'rgba(225,120,70,.55)';
+      for (let q = 0; q < 4; q++) horiz ? g.fillRect(X + q * 4 + 1, Y + 1, 1.6, TS - 2) : g.fillRect(X + 1, Y + q * 4 + 1, TS - 2, 1.6); }
+    else if (k === 1 || k === 2) { const sak = k === 2, c1 = sak ? (dk ? '#a0607a' : '#f5b3c8') : (dk ? '#2f5a2c' : '#6aaa55'), c2 = sak ? (dk ? '#7a4a5e' : '#ec97b2') : (dk ? '#264a24' : '#4f9244');
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { if (rd(x + dx, y + dy)) continue; for (const t of [(dx + dy > 0) === ((x + y) % 2 === 0) ? 0.3 : 0.7]) { const px = dx ? X + (dx > 0 ? TS - 1.5 : 1.5) : X + t * TS, py = dy ? Y + (dy > 0 ? TS - 1.5 : 1.5) : Y + t * TS;
+        g.fillStyle = c2; g.beginPath(); g.arc(px + 0.8, py + 0.8, 3.6, 0, 7); g.fill(); g.fillStyle = c1; g.beginPath(); g.arc(px, py, 3.4, 0, 7); g.fill(); } } }
+  }
+  if (segs.length) { g.lineCap = 'round'; for (const [w, c] of [[7, dk ? '#5c5140' : '#d4bf98'], [5, dk ? '#7a6b52' : '#f4e8cf']]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); for (const s of segs) { g.moveTo(s[0], s[1]); g.lineTo(s[2], s[3]); } g.stroke(); } g.lineCap = 'butt'; }
+  if (z >= 0.9) for (const a of decoGroups()) { if (a.cells.length < 2) continue; const x = a.mid % W, y = (a.mid / W) | 0; if (x < x0 - 3 || x > x1 + 3 || y < y0 - 3 || y > y1 + 3) continue;
+    const fs = 12 / z; g.font = `700 ${fs}px "BIZ UDPGothic",sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 3 / z; g.strokeStyle = dk ? '#1b1b1b' : '#fff'; g.strokeText(a.name, x * TS + 8, y * TS + 8); g.fillStyle = dk ? '#ffcf8a' : '#b3541e'; g.fillText(a.name, x * TS + 8, y * TS + 8); }
+}

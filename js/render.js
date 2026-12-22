@@ -241,6 +241,7 @@ function draw() {
     g.lineCap = 'butt'; g.lineJoin = 'round'; st(chs.filter(c => c.c % 2), 8, at ? a.bridge : '#333');
     for (let k = 0; k < cols.length; k++) st(chs.filter(c => (c.c >> 1) === k), WEB() ? 3.2 : at ? 4.2 : 3.6, cols[k]);
     if (!WEB()) st(chs, at ? 1.5 : 1.6, at && R.dark ? '#2a3032' : '#fff', [4, 4]); g.setLineDash([]); }
+  drawDeco(g, x0, y0, x1, y1);
   // 建物（奥から手前へ）
   const fdone = new Set();
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {

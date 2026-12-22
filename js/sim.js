@@ -21,7 +21,7 @@ function newState(seed, name, funds, diff, theme) {
   T = genTerrain(seed);
   S = {
     v: 1, seed, name, month: 0, funds: funds ?? DIFF[diff || 'normal'].funds, diff: diff || 'normal', yearStart: { pop: 0, funds: funds ?? DIFF[diff || 'normal'].funds }, rates: { res: 6, prop: 1.4, corp: 6 },
-    road: new Uint8Array(N), rail: new Uint8Array(N), zone: new Uint8Array(N), lvl: new Uint8Array(N), levee: new Uint8Array(N), cleared: new Uint8Array(N),
+    road: new Uint8Array(N), rail: new Uint8Array(N), zone: new Uint8Array(N), lvl: new Uint8Array(N), levee: new Uint8Array(N), cleared: new Uint8Array(N), deco: new Uint8Array(N),
     facs: [], bonds: [], neighbors: NEIGHBOR_TPL.map(n => ({ ...n })), agree: {}, tips: {}, missions: {}, hist: [], log: [], events: {},
     econ: { phase: rnd() * 6.28, index: 1 }, born: new Uint16Array(N), towns: [], names: {}, bus: [], chron: [], pins: [], theme: theme || 'free', approval: 60, grant: 0, streak: 0, lowAp: 0, promise: null, boost: {}, fid: 1,
   };
@@ -298,7 +298,7 @@ function computeDemand() {
   // 農業
   const mktA = 150 + pop * 0.01 + conn.reduce((a2, n) => a2 + n.pop * 0.0005, 0) + (S.agree.tour ? 60 : 0);
   let a = ok ? clamp((mktA - t.ja) / Math.max(20, t.ja * 0.3), -1, 1) : 0;
-  const nw = { r, c, o, i, a };
+  const nw = S.mode === 'free' ? { r: 0.8, c: 0.7, o: 0.7, i: 0.7, a: 0.6 } : { r, c, o, i, a }; /* 自由モード：区画を指定すれば育つ */
   for (const k in nw) D.dem[k] = D.dem[k] * 0.55 + nw[k] * 0.45;
 }
 function avgCovOverPop(s) { let a = 0, p = 0; for (let i = 0; i < N; i++) { const q = tilePop(i); if (q) { a += q * D.cov[s][i]; p += q; } } return p ? a / p : 0; }
@@ -571,22 +571,23 @@ function tick() {
   if (D.dirtyCov) rebuildCoverage();
   S.econ.phase += 6.283 / 96; S.econ.shock = (S.econ.shock || 0) * 0.97;
   S.econ.index = clamp(1 + 0.08 * Math.sin(S.econ.phase) + S.econ.shock, 0.7, 1.3);
-  recomputeTotals(); computeDemand(); computeFields(); grow(); recomputeTotals(); computeTraffic(); monthlyFinance(); updateApproval();
+  const free = S.mode === 'free';
+  recomputeTotals(); computeDemand(); computeFields(); grow(); recomputeTotals(); computeTraffic(); monthlyFinance(); if (free) { S.funds = 1e9; S.approval = 80; D.apParts = []; S.bonds = []; } else updateApproval();
   updateNeighbors(S.month % 12 === 11);
-  ernd = monthRng(S.seed, S.month); disasters(); terrainHazards(); policyEvents(); neighborEvents(); investEvents();
+  ernd = monthRng(S.seed, S.month); if (!free) { disasters(); terrainHazards(); policyEvents(); neighborEvents(); investEvents(); }
   S.month++;
   if (S.month % 12 === 0) { annualGrant(); const ys = S.yearStart || { pop: 0, funds: S.funds };
     for (const m of [1000, 3000, 5000, 10000, 20000, 30000, 50000, 100000]) if (ys.pop < m && D.tot.pop >= m) chron(`人口が${m.toLocaleString()}人を突破`);
     HOOK.year && HOOK.year(yearOf(S.month - 1), D.tot.pop - ys.pop, S.funds - ys.funds); S.yearStart = { pop: D.tot.pop, funds: S.funds }; }
   if (S.month === 1) annualGrant();
   /* 市制施行：人口3万人で「町」から「市」へ */
-  if (!S.isCity && !S.gen && !S.events.cityAsk && D.tot.pop >= 30000 && S.month % 12 === 3) { S.events.cityAsk = 1; if (/市$/.test(S.name)) S.isCity = 1; else { const nn = S.name.replace(/(町|村)$/, '') + '市';
+  if (!free && !S.isCity && !S.gen && !S.events.cityAsk && D.tot.pop >= 30000 && S.month % 12 === 3) { S.events.cityAsk = 1; if (/市$/.test(S.name)) S.isCity = 1; else { const nn = S.name.replace(/(町|村)$/, '') + '市';
     HOOK.event({ urgent: true, title: '🎉 市になる条件がそろいました', body: `人口が3万人を超え、「市制施行」ができるようになりました。${nn}になると、役場は市役所になり、住民の誇りも高まります（支持率+5）。`, tip: null,
       choices: [{ t: `「${nn}」になる`, fx: () => { const old = S.name; S.name = nn; S.isCity = 1; S.approval = Math.min(100, S.approval + 5); chron(`市制施行：${old}が${nn}になる`); D.ver++; if (D.fnc) D.fnc.clear(); } }, { t: '町のままでいる', fx: () => { S.isCity = 1; } }] }); } }
   if (D.util.wasteSoon && !S.events.warnGomi) { S.events.warnGomi = 1; HOOK.toast('もうすぐごみが処理しきれなくなります', '人口2,000人を超えると、ごみ処理が足りないと支持率と地価が下がります。清掃工場か、潮見市との広域ごみ処理の協定を準備しましょう。'); }
-  checkMissions(); tipTriggers(); if (typeof legacyTick === 'function') legacyTick(); if (typeof voicesTick === 'function') voicesTick();
+  if (!free) checkMissions(); tipTriggers(); if (typeof legacyTick === 'function') legacyTick(); if (typeof voicesTick === 'function') voicesTick();
   S.hist.push({ m: S.month, pop: D.tot.pop, net: Math.round(D.fin.net), funds: Math.round(S.funds), jobs: D.tot.jobs }); if (S.hist.length > 600) S.hist.shift();
-  if (S.approval < 20 && D.tot.pop > 500) { S.lowAp++; if (S.lowAp === 6) HOOK.tip('recall'); if (S.lowAp >= 12) { S.lowAp = 0; S.recalls = (S.recalls || 0) + 1; S.approval = 45; chron('リコールが成立し、首長が交代');
+  if (!free && S.approval < 20 && D.tot.pop > 500) { S.lowAp++; if (S.lowAp === 6) HOOK.tip('recall'); if (S.lowAp >= 12) { S.lowAp = 0; S.recalls = (S.recalls || 0) + 1; S.approval = 45; chron('リコールが成立し、首長が交代');
     const msg = `支持率20%未満が1年続き、住民投票で解職が決まりました。新しい首長のもとで支持率は45%から再スタートしますが、${S.diff === 'easy' ? '「かんたん」なので総合点は減りません' : `総合点から${fmtN0(RECALL_PENALTY)}点が引かれます`}（${S.recalls}回目）。`;
     if (DF().go) HOOK.gameover('リコール成立', msg); else HOOK.toast('リコール成立', msg); } } else S.lowAp = 0;
   if (S.funds < -300000 && !S.events.saisei && DF().go) { S.events.saisei = 1; HOOK.gameover('財政再生団体に', '資金不足が30億円を超え、国の管理下で財政再建を進めることになりました。続けて遊ぶこともできます。'); }
@@ -725,6 +726,7 @@ function applyPath(tool, plan) {
   S.funds -= plan.cost; let water = false, flood = false;
   for (const [x, y] of plan.cells) { const i = y * W + x;
     if (S.zone[i]) { S.zone[i] = 0; S.lvl[i] = 0; }
+    if (S.deco[i] && DECO[S.deco[i]].on !== 'road') S.deco[i] = 0;
     S.cleared[i] = 1;
     if (tool === 'road') { if (!S.road[i]) S.road[i] = 1; } else if (tool === 'avenue') S.road[i] = 2; else if (tool === 'rail') S.rail[i] = 1; else if (tool === 'levee') S.levee[i] = 1;
     if (T.water[i]) water = true; if (T.flood[i] > 0.4) flood = true; }
@@ -751,16 +753,30 @@ function applyZone(z, plan) {
     return steep > road ? '傾斜が15%を超えていて指定できません。もっと平らな場所を選んでください。' : '道路・水面・施設の上なので指定できません。'; }
   if (plan.cost > S.funds) return '資金が足りません。';
   S.funds -= plan.cost; let fl = 0, sl = 0;
-  for (const [x, y, ok] of plan.cells) if (ok) { const i = y * W + x; S.zone[i] = z; S.lvl[i] = 0; if (floodEff(i) > 0.4) fl++; }
+  for (const [x, y, ok] of plan.cells) if (ok) { const i = y * W + x; S.zone[i] = z; S.lvl[i] = 0; S.deco[i] = 0; if (floodEff(i) > 0.4) fl++; }
   for (const [x, y, ok] of plan.cells) if (!ok && T.slopeP[y * W + x] > 15) sl++;
   D.ver++; HOOK.tip('zoning');
   if (fl) HOOK.tip('floodplain'); if (sl) HOOK.tip('slope'); if (z === 5) HOOK.tip('wind'); if (z === 6) HOOK.tip('thunen'); if (z === 4) HOOK.tip('bidrent'); if (z === 3) HOOK.tip('huff');
   return null;
 }
+/* 景観：道路の上（並木・アーケード）か、空いた土地（遊歩道・広場・花壇） */
+function decoOk(k, i) { const d = DECO[k]; if (S.deco[i] === k) return false; if (d.on === 'road') return S.road[i] > 0 && !T.water[i];
+  return !S.road[i] && !S.rail[i] && !T.water[i] && D.facAt[i] < 0 && !S.levee[i] && !(S.zone[i] && S.lvl[i]); }
+function planDeco(k, x0, y0, x1, y1, straight) {
+  const pts = DECO[k].on === 'path' ? (straight === 'diag' ? diagPath : linePath)(x0, y0, x1, y1).filter(([x, y]) => x >= 0 && y >= 0 && x < W && y < H) : rectCells(x0, y0, x1, y1);
+  const cells = []; let n = 0; for (const [x, y] of pts) { const ok = decoOk(k, y * W + x); if (ok) n++; cells.push([x, y, ok]); }
+  return { cells, n, ok: n > 0, cost: S.mode === 'free' ? 0 : n * DECO[k].cost };
+}
+function applyDeco(k, plan) {
+  if (!plan.n) return DECO[k].on === 'road' ? 'この範囲に道路がありません。' : '建物・道路・水面の上には置けません。';
+  if (plan.cost > S.funds) return '資金が足りません。';
+  S.funds -= plan.cost; for (const [x, y, ok] of plan.cells) if (ok) { const i = y * W + x; S.deco[i] = k; if (S.zone[i] && !S.lvl[i]) S.zone[i] = 0; S.cleared[i] = 1; }
+  D.ver++; return null;
+}
 function planBulldoze(x0, y0, x1, y1) {
   const cells = []; let cost = 0, n = 0; const fs = new Set();
   for (const [x, y] of rectCells(x0, y0, x1, y1)) { const i = y * W + x; const st = S.neighbors.some(nb => nb.stub && nb.stub.includes(i));
-    const has = !st && (S.road[i] || S.rail[i] || S.zone[i] || S.levee[i] || D.facAt[i] >= 0);
+    const has = !st && (S.road[i] || S.rail[i] || S.zone[i] || S.levee[i] || S.deco[i] || D.facAt[i] >= 0);
     if (has) { n++; cost += 100 + (S.lvl[i] ? ZDEF[S.zone[i]].val[S.lvl[i]] * 0.1 : 0); if (D.facAt[i] >= 0) fs.add(D.facAt[i]); }
     cells.push([x, y, has]); }
   return { cells, cost: Math.round(cost), ok: n > 0, n, fs, del: true };
@@ -771,7 +787,7 @@ function planTapRemove(x, y) {
   if (D.facAt[i0] >= 0) { const f = S.facs[D.facAt[i0]], d = FDEF[f.t], cells = []; for (let yy = f.y; yy < f.y + d.h; yy++) for (let xx = f.x; xx < f.x + d.w; xx++) cells.push([xx, yy, true]);
     return { cells, cost: 100 * cells.length, ok: true, n: cells.length, fs: new Set([D.facAt[i0]]), what: d.name, del: true }; }
   const key = S.road[i0] ? 'road' : S.rail[i0] ? 'rail' : S.levee[i0] ? 'levee' : null;
-  if (!key) return S.zone[i0] ? Object.assign(planBulldoze(x, y, x, y), { what: '区画' }) : null;
+  if (!key) return S.zone[i0] || S.deco[i0] ? Object.assign(planBulldoze(x, y, x, y), { what: S.deco[i0] ? DECO[S.deco[i0]].name : '区画' }) : null;
   if (stub(i0)) return null;
   const A = S[key], deg = i => { let n = 0; const xx = i % W, yy = (i / W) | 0; for (const [dx, dy] of DIRS) { const nx = xx + dx, ny = yy + dy; if (nx >= 0 && ny >= 0 && nx < W && ny < H && A[ny * W + nx]) n++; } return n; };
   const seen = new Set([i0]), q = [i0];
@@ -784,7 +800,7 @@ function planTapRemove(x, y) {
 function applyBulldoze(plan) {
   if (!plan.n) return null; if (plan.cost > S.funds) return '資金が足りません。';
   S.funds -= plan.cost;
-  for (const [x, y, ok] of plan.cells) if (ok) { const i = y * W + x; if (plan.only) { S[plan.only][i] = 0; continue; } S.road[i] = 0; S.rail[i] = 0; S.zone[i] = 0; S.lvl[i] = 0; S.levee[i] = 0; }
+  for (const [x, y, ok] of plan.cells) if (ok) { const i = y * W + x; S.deco[i] = 0; if (plan.only) { S[plan.only][i] = 0; continue; } S.road[i] = 0; S.rail[i] = 0; S.zone[i] = 0; S.lvl[i] = 0; S.levee[i] = 0; }
   if (plan.fs.size) { S.facs = S.facs.filter((f, k) => !plan.fs.has(k)); rebuildFacAt(); }
   D.dirtyNet = true; D.dirtyCov = true; D.ver++; return null;
 }
@@ -858,10 +874,10 @@ function toggleAgreement(id) {
 /* ---------- 保存 ---------- */
 function rle(a) { const o = []; let p = a[0], c = 0; for (let i = 0; i < a.length; i++) { if (a[i] === p) c++; else { o.push(p, c); p = a[i]; c = 1; } } o.push(p, c); return o; }
 function unrle(o, n, C) { const a = new (C || Uint8Array)(n); let k = 0; for (let i = 0; i < o.length; i += 2) { a.fill(o[i], k, k + o[i + 1]); k += o[i + 1]; } return a; }
-const ARR = ['road', 'rail', 'zone', 'lvl', 'levee', 'cleared'];
+const ARR = ['road', 'rail', 'zone', 'lvl', 'levee', 'cleared', 'deco'];
 function serialize() { const o = { ...S }; for (const k of ARR) o[k] = rle(S[k]); o.born = rle(S.born); o.facs = S.facs.map(f => ({ t: f.t, x: f.x, y: f.y, id: f.id })); return o; }
 function deserialize(o) {
-  T = genTerrain(o.seed); S = { ...o }; for (const k of ARR) S[k] = unrle(o[k], N);
+  T = genTerrain(o.seed); S = { ...o }; for (const k of ARR) S[k] = o[k] ? unrle(o[k], N) : new Uint8Array(N);
   S.neighbors = o.neighbors.map(n => ({ ...n })); S.names = o.names || {}; S.towns = o.towns || []; S.bus = o.bus || []; S.chron = o.chron || []; S.pins = o.pins || [];
   S.born = o.born ? unrle(o.born, N, Uint16Array) : new Uint16Array(N);
   if (!o.born) for (let i = 0; i < N; i++) if (S.lvl[i]) S.born[i] = 1;

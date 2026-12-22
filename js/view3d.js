@@ -32,7 +32,16 @@ function build3D() {
       else if (z && l) c = z === 1 ? V3C.yard : z === 2 ? V3C.yard : V3C.plaza;
       else if (z) c = V3C.lot;
       else c = V3C.grass;
+      const dc = S.deco ? S.deco[i] : 0; /* 景観 */
+      if (dc === 3 && S.road[i]) c = (a + b) % 2 ? [204, 176, 146] : [190, 160, 132];
+      else if (dc === 4) c = (a + b) % 2 ? [222, 204, 170] : [212, 194, 160];
+      else if (dc === 5) c = (a + b) % 2 ? [228, 224, 214] : [214, 208, 196];
+      else if (dc === 6) { const pal = [[236, 96, 140], [250, 200, 50], [180, 100, 190], [230, 80, 80], [245, 245, 245], [110, 170, 80]]; c = pal[Math.floor(hx3(tx * 4 + a, ty * 4 + b, 55) * pal.length)]; }
       setF(j, c);
+    }
+    { const dc = S.deco ? S.deco[i] : 0; const rd2 = (x, y) => x >= 0 && y >= 0 && x < W && y < H && S.road[y * W + x] > 0;
+      if ((dc === 1 || dc === 2) && S.road[i]) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { if (rd2(tx + dx, ty + dy)) continue; for (const t of [0.25, 0.75]) g.trees.push([(tx + (dx ? (dx > 0 ? 0.94 : 0.06) : t)) * n, (ty + (dy ? (dy > 0 ? 0.94 : 0.06) : t)) * n, 0.85, dc === 2 ? 1 : 0]); }
+      if (dc === 5 && decoGroups() && R.decoG.fount.has(i)) for (const [a, b] of [[1, 1], [2, 1], [1, 2], [2, 2]]) setB((ty * n + b) * SW + tx * n + a, 0.9, [150, 190, 228], 9); /* 噴水 */
     }
     /* 建物 */
     if (z && l && z !== 6 && D.facAt[i] < 0) {
@@ -109,7 +118,11 @@ function render3D(cv, cam) {
       if (d0 > V3.far) break;
       d0 = d1; if (sdx < sdy) { sdx += ddx; mx += sx; side = 0; } else { sdy += ddy; my += sy; side = 1; }
     }
+    let mt = hz; { /* 遠くの山並み：地形の高さを遠くまでたどって、いちばん高く見える角度 */ const tx0 = cam.x / V3.sub, ty0 = cam.y / V3.sub, e0 = T.elev[clamp(Math.floor(ty0), 0, H - 1) * W + clamp(Math.floor(tx0), 0, W - 1)] + (cam.eye || V3.eye); let best = -1;
+      const rl = Math.hypot(rx, ry); for (let dT = 8; dT < 260; dT += dT < 60 ? 3 : 7) { const qx = tx0 + rx / rl * dT, qy = ty0 + ry / rl * dT; let e = T.elev[clamp(Math.floor(qy), 0, H - 1) * W + clamp(Math.floor(qx), 0, W - 1)]; if (qx < 0 || qy < 0 || qx >= W || qy >= H) e = Math.max(e, 60 + 140 * (0.5 + 0.5 * Math.sin(Math.atan2(ry, rx) * 5 + 1.3) * Math.sin(Math.atan2(ry, rx) * 3.1))); const s2 = (e - e0) / (dT * 100 * rl / rl); if (s2 > best) best = s2; }
+      if (best > 0) mt = Math.max(0, hz - best * focal * 0.9); }
     for (let y = 0; y < ybuf; y++) { const t = Math.min(1, Math.max(0, y / Math.max(1, hz))); const o = (y * w + x) * 4;
+      if (y >= mt && y < hz + 2) { const k = night ? [30, 40, 66] : [150 + (hz - y) * 0.2, 170 + (hz - y) * 0.1, 192]; put(o, k[0], k[1], k[2]); continue; }
       if (y >= hz) put(o, fog[0], fog[1], fog[2]); else put(o, skyT[0] + (skyH[0] - skyT[0]) * t, skyT[1] + (skyH[1] - skyT[1]) * t, skyT[2] + (skyH[2] - skyT[2]) * t); }
   }
   if (night) for (let k = 0; k < 60; k++) { const sx = Math.floor(hx3(k, 1, 91) * w), sy = Math.floor(hx3(k, 2, 92) * hz * 0.8), o = (sy * w + sx) * 4; if (px[o] < 60) put(o, 230, 230, 250); } /* 星 */
@@ -117,7 +130,8 @@ function render3D(cv, cam) {
   const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(R.v3buf, 0, 0, outW, outH);
   /* 木・人・看板（遠い順に） */
   const sc = outW / w, sp = [], proj = (wx, wy) => { const rx = wx - cam.x, ry = wy - cam.y, inv = 1 / (plX * dirY - dirX * plY), tx = inv * (dirY * rx - dirX * ry), tz = inv * (-plY * rx + plX * ry); if (tz < 0.3) return null; return { sx: (w / 2) * (1 + tx / tz), d: tz }; };
-  for (const t of g3.trees) { if (Math.abs(t[0] - cam.x) > 40 || Math.abs(t[1] - cam.y) > 40) continue; const p = proj(t[0], t[1]); if (p && p.d < V3.far) sp.push({ ...p, t: 'tree', s: t[2] }); }
+  for (const t of g3.trees) { if (Math.abs(t[0] - cam.x) > 40 || Math.abs(t[1] - cam.y) > 40) continue; const p = proj(t[0], t[1]); if (p && p.d < V3.far) sp.push({ ...p, t: 'tree', s: t[2], sak: t[3] }); }
+  if (S.deco) for (const a of decoGroups()) for (let q = 0; q < a.cells.length; q += 5) { const c = a.cells[q], p = proj((c % W + 0.5) * V3.sub, (((c / W) | 0) + 0.5) * V3.sub); if (p && p.d < 40) sp.push({ ...p, t: 'arc', name: a.name }); }
   for (const n of R.npcs || []) { const p = proj(n.x / TS * V3.sub + (n.dy || 0) * 0.9, n.y / TS * V3.sub - (n.dx || 0) * 0.9); if (p && p.d < 40) sp.push({ ...p, t: 'npc', col: n.col }); }
   if (D.poi) for (const q of D.poi) { const p = proj((q.x + 0.5) * V3.sub, (q.y + 0.5) * V3.sub); if (p && p.d < 36) sp.push({ ...p, t: 'sign', name: q.name, col: (POIW[q.type] || ['#5f6368'])[0] }); }
   for (const f of S.facs) { const d = FDEF[f.t]; if (f.t === 'well') continue; const p = proj((f.x + d.w / 2) * V3.sub, (f.y + d.h / 2) * V3.sub); if (p && p.d < 60) sp.push({ ...p, t: 'fac', name: facName(f), h: (V3FAC[f.t] || [0, 8])[1], st: f.t === 'station' }); }
@@ -125,8 +139,9 @@ function render3D(cv, cam) {
   sp.sort((a, b) => b.d - a.d);
   for (const s of sp) { const col = Math.floor(s.sx); if (col < -50 || col > w + 50) continue; const zc = zb[Math.max(0, Math.min(w - 1, col))], X = s.sx * sc, ff = Math.min(1, Math.max(0, (s.d - V3.far * 0.35) / (V3.far * 0.65)));
     const yG = (hz + eye * focal / s.d) * sc, unit = focal / s.d / V3.m * sc; /* 1m の画面上の長さ */
+    if (s.t === 'arc') { if (s.d > zc + 1) continue; /* アーケードの屋根と看板 */ const y5 = (hz + (eye - 5 / V3.m) * focal / s.d) * sc, ww = 4 * V3.sub * V3.m * unit * 0.5; g.globalAlpha = 0.9 - ff * 0.6; g.fillStyle = night ? '#7a5a3a' : '#f3c47e'; g.fillRect(X - ww, y5 - 0.6 * unit, ww * 2, 0.6 * unit); g.fillStyle = night ? '#ffd27a' : '#d9663a'; const fs = clamp(unit * 1.3, 11, 24); g.font = `800 ${fs}px "BIZ UDPGothic",sans-serif`; const tw = g.measureText(s.name).width + 16; g.beginPath(); g.roundRect(X - tw / 2, y5 - 0.6 * unit - fs - 10, tw, fs + 10, 4); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s.name, X, y5 - 0.6 * unit - fs / 2 - 5); g.fillStyle = night ? '#5a4030' : '#c9a070'; g.fillRect(X - ww, y5, 0.4 * unit, yG - y5); g.fillRect(X + ww - 0.4 * unit, y5, 0.4 * unit, yG - y5); g.globalAlpha = 1; continue; }
     if (s.t === 'train') { if (s.d > zc + 1) continue; const hh = 3.6 * unit, ww = 9 * unit; g.globalAlpha = 1 - ff * 0.8; g.fillStyle = '#e9edf0'; g.beginPath(); g.roundRect(X - ww / 2, yG - hh - 0.3 * unit, ww, hh, hh * 0.18); g.fill(); g.fillStyle = s.col; g.fillRect(X - ww / 2, yG - hh * 0.42, ww, hh * 0.16); g.fillStyle = night ? '#ffe9a8' : '#5b7a99'; for (let q = -3; q <= 3; q++) g.fillRect(X + q * ww / 7.6 - ww / 22, yG - hh * 0.86, ww / 11, hh * 0.3); g.globalAlpha = 1; continue; }
-    if (s.t === 'tree') { if (s.d > zc + 0.5) continue; const hh = 6 * s.s * unit, r = 2.4 * s.s * unit; g.globalAlpha = 1 - ff * 0.8; g.fillStyle = night ? '#3a2e22' : '#7a5a3a'; g.fillRect(X - r * 0.12, yG - hh * 0.55, r * 0.24, hh * 0.55); g.fillStyle = night ? '#1f3a26' : ['#5f9a4d', '#6aa857', '#4e8a44'][Math.floor(s.s * 7) % 3]; g.beginPath(); g.ellipse(X, yG - hh * 0.7, r, hh * 0.38, 0, 0, 7); g.fill(); g.globalAlpha = 1; }
+    if (s.t === 'tree') { if (s.d > zc + 0.5) continue; const hh = 6 * s.s * unit, r = 2.4 * s.s * unit; g.globalAlpha = 1 - ff * 0.8; g.fillStyle = night ? '#3a2e22' : '#7a5a3a'; g.fillRect(X - r * 0.12, yG - hh * 0.55, r * 0.24, hh * 0.55); g.fillStyle = s.sak ? (night ? '#7a4a5c' : ['#f7bfd0', '#f2a9c0', '#fbd3df'][Math.floor(s.s * 13) % 3]) : night ? '#1f3a26' : ['#5f9a4d', '#6aa857', '#4e8a44'][Math.floor(s.s * 7) % 3]; g.beginPath(); g.ellipse(X, yG - hh * 0.7, r, hh * 0.38, 0, 0, 7); g.fill(); g.globalAlpha = 1; }
     else if (s.t === 'npc') { if (s.d > zc + 0.5) continue; const hh = 1.7 * unit; g.fillStyle = s.col; g.beginPath(); g.roundRect(X - hh * 0.16, yG - hh * 0.8, hh * 0.32, hh * 0.62, hh * 0.08); g.fill(); g.fillStyle = night ? '#a88' : '#f2d2b6'; g.beginPath(); g.arc(X, yG - hh * 0.9, hh * 0.12, 0, 7); g.fill(); g.fillStyle = '#444'; g.fillRect(X - hh * 0.12, yG - hh * 0.2, hh * 0.09, hh * 0.2); g.fillRect(X + hh * 0.03, yG - hh * 0.2, hh * 0.09, hh * 0.2); }
     else { if (s.d > zc + 2.5 && s.t === 'sign') continue; const y = s.t === 'sign' ? yG - 4.2 * unit : (hz + (eye - s.h / V3.m - 0.3) * focal / s.d) * sc, fs = clamp(unit * (s.t === 'sign' ? 1.4 : 2.2), 11, 22);
       g.font = `700 ${fs}px "BIZ UDPGothic",sans-serif`; const tw = g.measureText(s.name).width + 14, bh = fs + 10; g.globalAlpha = 1 - ff * 0.7;

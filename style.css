@@ -460,3 +460,6 @@ body.fp #walkHud small{display:none}
 body.fp #walkHud .wbtns{flex-wrap:nowrap}body.fp #walkHud .wbtns button{min-height:38px;padding:0 10px;font-size:13px;white-space:nowrap}
 @media (max-width:600px){body.fp #walkHud{flex-direction:column;align-items:stretch;gap:6px;width:calc(100% - 16px);font-size:12px;line-height:1.35}body.fp #walkTxt br{display:none}body.fp #walkTxt span{margin-left:6px}body.fp #walkHud .wbtns button{flex:1;min-height:36px}}
 body.fp #ride{z-index:7}
+
+/* 自由モード：お金・支持率・政治の表示を消す */
+body.free .kpi:has(#kFunds),body.free .kpi:has(#kAp),body.free .tabs [data-tab="fin"],body.free .tabs [data-tab="nb"],body.free #inboxChip,body.free #warnChip{display:none!important}

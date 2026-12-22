@@ -10,7 +10,7 @@ const pct = v => (v * 100).toFixed(0) + '%';
 /* ---------- フック ---------- */
 HOOK.tip = id => { if (!id || !TIPS[id] || S.tips[id] !== undefined) return; S.tips[id] = S.month; if (U.tipsOn) { U.tipq.push(id); U.tabsDirty = true; } }; // 解説はメニューでオンにしたときだけ出す
 HOOK.toast = (t, b) => toast(t, b);
-HOOK.year = (y, dp, df) => (y % 5) ? 0 : toast(`${y}年（5年ごとのまとめ）`, `人口 ${dp >= 0 ? '+' : ''}${fmtN(dp)}人・資金 ${df >= 0 ? '+' : ''}${fmtMoney(df).replace('−', '-')}`);
+HOOK.year = (y, dp, df) => (y % 5) || (S && S.mode === 'free') ? 0 : toast(`${y}年（5年ごとのまとめ）`, `人口 ${dp >= 0 ? '+' : ''}${fmtN(dp)}人・資金 ${df >= 0 ? '+' : ''}${fmtMoney(df).replace('−', '-')}`);
 HOOK.event = e => { if (S && e.choices && e.choices.length > 1 && !e.urgent) { U.inbox.push({ e, m: S.month }); renderInbox(); return; } U.evq.push(e); }; /* 引き継ぎモードでは、外からの打診は「📨」にためて、作業を止めない */
 U.inbox = [];
 function renderInbox() { const c = $('#inboxChip'); if (!c) return; U.inbox = U.inbox.filter(x => S.month - x.m <= 24); /* 2年たった打診は立ち消え */ const n = U.inbox.length; c.hidden = !n || !!(S && S.tut >= 0); if (n) c.textContent = `📨 打診 ${n}件`; }
@@ -168,11 +168,13 @@ function updatePreview(x0, y0, x1, y1) {
       if (nb) txt += `<br><span class="warn">⚠ 今ある建物 ${nb}棟を取り壊します（住む人・働く人 約${fmtN(np)}人が出ていきます）</span>`; }
     const fl = pv.cells.filter(([x, y, ok]) => ok && floodEff(y * W + x) > 0.4).length; if (fl) txt += `<br><span class="warn">⚠ 浸水しやすい ${fl}マス</span>`;
     const far = pv.cells.filter(([x, y, ok]) => ok && !nearRoad(x, y, t.zone === 6 ? 5 : 3)).length; if (far) txt += `${fl ? '・' : '<br>'}<span class="warn">${fl ? '' : '⚠ '}道路から遠い ${far}マスは建たない</span>`; }
+  else if (t.kind === 'deco') { pv = planDeco(t.deco, x0, y0, x1, y1, U.straight); txt = `${t.name} ${pv.n}マス：${pv.cost ? fmtMoney(pv.cost) : '無料'}`; if (!pv.n) txt += `<br><span class="warn">${DECO[t.deco].on === 'road' ? '範囲に道路がありません' : '建物・道路・水面の上には置けません'}</span>`; }
   else if (t.kind === 'bus') { pv = planBus(x0, y0, x1, y1); txt = pv.ok ? `バス路線 ${pv.path.length}マス・停留所 ${pv.stops.length}か所：開設 ${fmtMoney(pv.cost)}` : `<span class="warn">${esc(pv.why)}</span>`; }
   else if (t.kind === 'rect') { pv = planBulldoze(x0, y0, x1, y1); txt = `撤去 ${pv.n}マス：${fmtMoney(pv.cost)}`; }
   else if (t.kind === 'place') { const c = checkFac(t.fac, x1, y1); pv = { cells: [], fac: t.fac, x: x1, y: y1, ok: c.ok, cost: c.ok ? c.cost : 0 }; txt = `<b>${esc(FDEF[t.fac].name)}</b>　${c.ok ? fmtMoney(c.cost) + (FDEF[t.fac].up > 0 ? `・維持費 年${fmtMoney(FDEF[t.fac].up * 12)}` : '') : `<span class="warn">${esc(c.why)}</span>`}`;
     const d = FDEF[t.fac]; if (c.ok && t.fac !== 'station' && !nearRoadRect(x1, y1, d.w, d.h)) txt += t.fac === 'cityhall' ? '<br>次に、役場の横から道路を引きます' : '<br><span class="warn">⚠ 道路から2マス以内でないと動きません</span>'; }
   if (pv && pv.cost > S.funds) txt += `<br><span class="warn">資金が足りません（あと ${fmtMoney(pv.cost - Math.max(0, S.funds))}）。「財政」タブの地方債で借りられます</span>`;
+  if (S.mode === 'free') txt = txt.replace(/・維持費 年[^<]*?円/g, '').replace(/[0-9][0-9,.]*(兆|億|万)?[0-9,.]*(億|万)?円/g, '無料').replace(/<br><span class="warn">資金が足りません[^<]*<\/span>/, '');
   R.preview = pv; R.dirty = true; setStatus(txt);
 }
 /* 線路：地図の端から2マス以内で離したら、端まで延ばす（隣町と直通しやすく） */
@@ -180,13 +182,13 @@ function snapEdge(id, x, y) { if (id !== 'rail') return [x, y]; if (x <= 2) x = 
 function nearRoad(x, y, r) { for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) { if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; if (Math.abs(xx - x) + Math.abs(yy - y) <= r && S.road[yy * W + xx]) return true; } return false; }
 function nearRoadRect(x, y, w, h) { for (let yy = y - 2; yy < y + h + 2; yy++) for (let xx = x - 2; xx < x + w + 2; xx++) if (xx >= 0 && yy >= 0 && xx < W && yy < H && S.road[yy * W + xx]) return true; return false; }
 /* ---------- 取り消し ---------- */
-const UNDO_ARR = ['road', 'rail', 'zone', 'lvl', 'levee', 'cleared'];
+const UNDO_ARR = ['road', 'rail', 'zone', 'lvl', 'levee', 'cleared', 'deco'];
 function snap() { const o = { funds: S.funds, facs: S.facs.map(f => ({ ...f })), fid: S.fid, bus: S.bus.map(r => ({ ...r })) }; for (const k of UNDO_ARR) o[k] = S[k].slice(); return o; }
 function undo() {
   const o = U.undo.pop(); if (!o) { setStatus('取り消せる操作がありません。'); return; }
   const spent = o.funds - o.fundsAfter;
   for (let i = 0; i < N; i++) { if (S.zone[i] !== o.zone[i] || o.road[i] !== S.road[i] || o.rail[i] !== S.rail[i] || o.levee[i] !== S.levee[i]) { S.zone[i] = o.zone[i]; S.lvl[i] = o.lvl[i]; } }
-  for (const k of ['road', 'rail', 'levee']) S[k].set(o[k]);
+  for (const k of ['road', 'rail', 'levee', 'deco']) S[k].set(o[k]);
   S.facs = o.facs; S.fid = o.fid; S.bus = o.bus; S.funds += spent; rebuildFacAt(); D.dirtyNet = true; D.dirtyCov = true; D.ver++;
   rebuildNetwork(); rebuildCoverage(); recomputeTotals(); computeFields(); R.dirty = true; renderTop(); renderPanel(true); renderGuide();
   setStatus(`取り消しました（${fmtMoney(spent)} 返金）`); updUndo();
@@ -207,6 +209,7 @@ function commit(t, x0, y0, x1, y1, plan) {
   else if (t.kind === 'path') { [x1, y1] = snapEdge(t.id, x1, y1); err = applyPath(t.id, planPath(t.id, x0, y0, x1, y1, U.shift ? true : U.straight)); }
   else if (t.kind === 'rect' && t.zone) err = applyZone(t.zone, planZone(t.zone, x0, y0, x1, y1));
   else if (t.kind === 'bus') err = applyBus(planBus(x0, y0, x1, y1));
+  else if (t.kind === 'deco') err = applyDeco(t.deco, planDeco(t.deco, x0, y0, x1, y1, U.straight));
   else if (t.kind === 'rect') err = applyBulldoze(planBulldoze(x0, y0, x1, y1));
   else if (t.kind === 'place') { err = placeFac(t.fac, x1, y1); if (!err && FDEF[t.fac].unique) setTool('inspect'); }
   R.preview = null; R.dirty = true;
@@ -343,6 +346,7 @@ function tutCheck() { if (!tutOn()) return; const st = TUT[S.tut]; if (st.done &
 /* ---------- 次にやること ---------- */
 function nextStep() {
   const t = D.tot, u = D.util;
+  if (S.mode === 'free') { if (!hasHall()) return ['役場を建てよう', '街の中心になります。ここから道路をつなぐと、区画に建物が育ちます。', 'cityhall']; if (D.mainComp < 0) return ['役場に道路をつなごう', '役場の2マス以内から道路を引き始めます。', 'road']; if (!S.zone.some(z => z)) return ['区画を指定しよう', '道路の近くをドラッグで囲むと、時間とともに建物が育ちます。', 'z1']; if (!S.deco.some(v => v)) return ['景観で飾ろう', '左の「景観」から、並木・アーケード・広場などを置けます。', 'deco1']; return null; }
   if (!hasHall()) return ['役場を建てよう', `最初の集落のそばの、平らで浸水しにくい場所（濃い緑）がおすすめです。2×2マスです。`, 'cityhall'];
   if (D.mainComp < 0) return ['役場に道路をつなごう', '役場の2マス以内から道路を引き始めます。', 'road'];
   if (S.hamlet != null && D.accDist[S.hamlet] !== 0 && !hamFar() && S.month < 120) return ['役場と集落を道でつなごう', '役場からの道路を、最初の集落の道までつなぐと、集落の人も街の一員になります。', 'road'];
@@ -491,11 +495,13 @@ function renderTabs() {
 function renderPanel(force) {
   if (!S || !D) return;
   if (!force && U.panelVer === D.ver) return; U.panelVer = D.ver;
+  if (S.mode === 'free' && (U.tab === 'fin' || U.tab === 'nb')) U.tab = 'ov';
   const el = $('#panel'), st = el.scrollTop; const f = { ov: panelOverview, fin: panelFinance, nb: panelNeighbors, ms: panelMissions, tips: panelTips, vo: panelVoices }[U.tab];
   if (U.tab === 'fin' && el.contains(document.activeElement) && document.activeElement.type === 'range') { updateFinNumbers(); return; }
   el.innerHTML = f(); el.scrollTop = st; bindPanel(el);
 }
 function warnings() {
+  if (S && S.mode === 'free') return [];
   const w = [], u = D.util, t = D.tot;
   if (!hasHall()) w.push(['役場がありません', '左の「公共施設 → 役場」を、平らで浸水しにくい場所に建てましょう。']);
   else if (D.mainComp < 0) w.push(['役場が道路に接していません', '役場の2マス以内に道路を通しましょう。']);
@@ -622,6 +628,7 @@ function panelNeighbors() {
 function resultText() { const sc = S.final ? S.final.sc : score(), t = D.tot;
   return `ゼロからの街【${S.name}】${S.mode === 'legacy' ? '引き継ぎ・' : ''}地図番号 ${S.seed}・${DF().name}${S.limit ? `・${S.limit / 12}年チャレンジ` : ''}\n${S.final ? '結果（' + S.limit / 12 + '年）' : yearOf(S.month) + '年' + (S.month % 12 + 1) + '月時点'}\n人口 ${fmtN(t.pop)}人／雇用 ${fmtN(t.jobs)}人／資金 ${fmtMoney(S.funds)}（地方債 ${fmtMoney(debtTotal())}）／支持率 ${Math.round(S.approval)}%\n目標達成 ${sc.ms}/${myMissions().length}\n総合点 ${fmtN(sc.total)}点${S.baseScore != null ? `（引き継いでから ${sc.total - S.baseScore >= 0 ? '+' : ''}${fmtN(sc.total - S.baseScore)}点）` : ''}`; }
 function panelMissions() {
+  if (S.mode === 'free') return `<h3>まちの年表</h3>${(S.chron || []).length ? `<ol class="chron">${S.chron.slice().reverse().map(c => `<li><span class="num">${yearOf(c.m)}年${c.m % 12 + 1}月</span>${esc(chronText(c))}</li>`).join('')}</ol>` : '<p class="locked">まだ出来事がありません。</p>'}`;
   const done = myMissions().filter(m => S.missions[m.id]).length; const sc = score();
   return `<h3>総合点</h3><div class="stat" style="margin-bottom:8px"><b class="num" style="font-size:28px">${fmtN(sc.total)}点</b>${limitLine()}<small>人口×住みやすさ ${fmtN(sc.parts.pop)}（支持率・失業で0.6〜1.3倍）＋雇用 ${fmtN(sc.parts.jobs)}＋鉄道の乗車 ${fmtN(sc.parts.rail)}＋目標×1,000 ${fmtN(sc.parts.ms)}${sc.parts.req ? `＋依頼×2,000 ${fmtN(sc.parts.req)}` : ''}＋（資金−地方債）÷200 ${fmtN(sc.parts.money)}${sc.parts.recall ? `　リコール ${fmtN(sc.parts.recall)}` : ''}</small>${S.baseScore != null ? `<small>引き継いでから <b>${sc.total - S.baseScore >= 0 ? '+' : ''}${fmtN(sc.total - S.baseScore)}点</b>（引き継ぎの街どうしは、こちらで比べます）</small>` : ''}<small>地形番号 ${S.seed}・${esc(DF().name)}（同じ番号・難易度で友達と勝負できます）</small></div>
   <div class="row"><button id="copyRes" class="primary">結果をコピー</button></div><pre id="resTxt" hidden style="white-space:pre-wrap;font-size:13px;border:1px solid var(--line);border-radius:10px;padding:8px;margin-top:8px"></pre>
@@ -689,19 +696,21 @@ function newGameDialog(pre) {
   if (st.mode === null) { // ⓪ 遊び方
     modal(`<h2>どう遊ぶ？</h2><div class="qlist">
       <button class="qcard qrow" data-md="zero"><b>ゼロからつくる</b><small>何もない土地に役場を建て、道路を引くところから。地形とテーマを選べます。</small></button>
+      <button class="qcard qrow" data-md="free"><b>自由につくる</b><small>お金・支持率・災害・出来事なし。好きな場所に好きなだけ置いて、景観も飾れます。地図づくりに集中したい人向け。</small></button>
       <button class="qcard qrow" data-md="legacy"><b>街を引き継ぐ</b><small>課題を抱えた街の首長になって、住民や県からの依頼を期限内にこなします。街は毎回ちがいます。</small></button></div>
       <div class="choices">${back}</div>`, el => {
       el.querySelectorAll('[data-md]').forEach(bn => bn.onclick = () => { closeModal(); newGameDialog({ mode: bn.dataset.md }); }); bindBack(el); }); return;
   }
   if (st.mode === 'legacy') return legacyDialog(n0, back, bindBack);
+  if (st.mode === 'free' && st.theme === null) st.theme = 'free';
   if (st.type === null) { // ① 土地
-    modal(`<p class="cat">質問 1 ／ 2</p><h2>どんな土地に街をつくる？</h2><p>地形によって、得意なことと苦手なことが変わります。</p>
+    modal(`<p class="cat">${st.mode === 'free' ? '自由につくる' : '質問 1 ／ 2'}</p><h2>どんな土地に街をつくる？</h2><p>地形によって、得意なことと苦手なことが変わります。</p>
       <div class="qgrid">${TTYPES.map((t, k) => `<button class="qcard" data-ty="${k}"><canvas data-pv="${k}"></canvas><b>${esc(t.n)}</b><small>${esc(t.d)}</small></button>`).join('')}
       <button class="qcard qany" data-ty="-1"><span class="qbig">？</span><b>おまかせ</b><small>どれかをランダムに選びます。</small></button></div>
       <div class="choices"><button id="qPrev0">ひとつ前へ</button>${back}</div>`, el => {
       el.querySelector('#qPrev0').onclick = () => { closeModal(); newGameDialog(); };
       el.querySelectorAll('canvas[data-pv]').forEach(cv => drawPreview(cv, +cv.dataset.pv * 1e6 + n0));
-      el.querySelectorAll('[data-ty]').forEach(bn => bn.onclick = () => { let k = +bn.dataset.ty; if (k < 0) k = (Math.random() * TTYPES.length) | 0; closeModal(); newGameDialog({ mode: 'zero', type: k, n: n0 }); });
+      el.querySelectorAll('[data-ty]').forEach(bn => bn.onclick = () => { let k = +bn.dataset.ty; if (k < 0) k = (Math.random() * TTYPES.length) | 0; closeModal(); newGameDialog({ mode: st.mode, type: k, n: n0 }); });
       bindBack(el);
     }); return;
   }
@@ -713,12 +722,12 @@ function newGameDialog(pre) {
       el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog({ mode: 'zero' }); }; bindBack(el);
     }); return;
   }
-  const TT = TTYPES[st.type], TH = THEMES.find(t => t.k === st.theme), seed0 = st.type * 1e6 + (st.n ?? n0);
+  const TT = TTYPES[st.type], TH = THEMES.find(t => t.k === st.theme) || { n: '自由につくる' }, seed0 = st.type * 1e6 + (st.n ?? n0), FR = st.mode === 'free';
   modal(`<h2>街の設定</h2><p class="qsum"><span>${esc(TT.n)}</span><span>${esc(TH.n)}</span></p>
     <canvas id="preview"></canvas>
     <div class="row" style="margin-top:8px;align-items:end"><button id="reroll">別の地形にする</button><div class="field" style="margin:0;flex:1"><label for="seedIn">地形番号（友達と同じ番号なら同じ地図）</label><input id="seedIn" inputmode="numeric" value="${seed0}"></div></div>
     <div class="field"><label for="nm">まちの名前</label><input id="nm" value="あさひ町" maxlength="16"></div>
-    <div class="field"><label>難易度</label><div class="seg">
+    ${FR ? '<p class="locked">お金は無限、支持率・災害・出来事・点数はありません。建てたものは時間を進めると育ちます。</p><div hidden>' : ''}<div class="field"><label>難易度</label><div class="seg">
       <label><input type="radio" name="df" value="easy" checked>かんたん<br><small>資金100億円・災害少なめ・水に余裕・ゲームオーバーなし</small></label>
       <label><input type="radio" name="df" value="normal">ふつう<br><small>資金60億円</small></label>
       <label><input type="radio" name="df" value="hard">むずかしい<br><small>資金30億円・災害多め</small></label></div></div>
@@ -726,14 +735,14 @@ function newGameDialog(pre) {
       <label><input type="radio" name="lim" value="0" checked>なし<br><small>好きなだけ遊ぶ</small></label>
       <label><input type="radio" name="lim" value="20">20年チャレンジ<br><small>20年たつと結果発表</small></label>
       <label><input type="radio" name="lim" value="30">30年チャレンジ<br><small>30年たつと結果発表</small></label></div></div>
-    <label class="chk"><input type="checkbox" id="tutChk" ${(() => { try { return localStorage.getItem('zk-tut') ? '' : 'checked'; } catch (e) { return 'checked'; } })()}> チュートリアルを表示する</label>
+    ${FR ? '</div>' : ''}<label class="chk"${FR ? ' hidden' : ''}><input type="checkbox" id="tutChk" ${(() => { try { return localStorage.getItem('zk-tut') ? '' : 'checked'; } catch (e) { return 'checked'; } })()}> チュートリアルを表示する</label>
     <div class="choices"><button class="primary" id="go">この土地ではじめる</button><button id="qPrev">質問にもどる</button>${back}</div>`, el => {
     let seed = seed0; const pv = el.querySelector('#preview'); drawPreview(pv, seed);
     const si = el.querySelector('#seedIn'), sum = el.querySelector('.qsum span');
     el.querySelector('#reroll').onclick = () => { seed = Math.floor(seed / 1e6) * 1e6 + ((Math.random() * 1e6) | 0); si.value = seed; drawPreview(pv, seed); };
     si.oninput = () => { const v = parseInt(si.value.replace(/[^0-9]/g, ''), 10); if (v >= 0 && v < 1e9) { seed = v; drawPreview(pv, seed); sum.textContent = ttypeOf(seed).n; } };
-    el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog({ mode: 'zero', type: st.type, n: st.n }); }; bindBack(el);
-    el.querySelector('#go').onclick = () => { $('#title').hidden = true; const nm = el.querySelector('#nm').value.trim() || 'あさひ町'; const df = el.querySelector('input[name=df]:checked').value, tu = el.querySelector('#tutChk').checked; const lim = +el.querySelector('input[name=lim]:checked').value; closeModal(); startNew(seed, nm, df, tu, st.theme); setLimit(lim); };
+    el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog(FR ? { mode: 'free' } : { mode: 'zero', type: st.type, n: st.n }); }; bindBack(el);
+    el.querySelector('#go').onclick = () => { $('#title').hidden = true; const nm = el.querySelector('#nm').value.trim() || 'あさひ町'; const df = el.querySelector('input[name=df]:checked').value, tu = !FR && el.querySelector('#tutChk').checked; const lim = FR ? 0 : +el.querySelector('input[name=lim]:checked').value; closeModal(); startNew(seed, nm, df, tu, st.theme); setLimit(lim); };
   });
 }
 // 「街を引き継ぐ」の設定：地図番号と難易度だけ。街の型は番号から決まる
@@ -775,7 +784,7 @@ function startLegacy(seed, name, diff, lim, tut) {
 }
 function landHint() { if (!isPortraitPhone()) return; try { if (sessionStorage.getItem('zk-land')) return; sessionStorage.setItem('zk-land', 1); } catch (e) { } toast('横画面がおすすめです', 'スマホを横にすると、地図を広く見ながら遊べます。'); }
 function startNew(seed, name, diff, tut, theme) {
-  newState(seed, name, undefined, diff, theme); seedHamlet(); rebuildNetwork(); recomputeTotals(); U.undo = []; updUndo(); U.guideHide = null; afterLoad(); const r = S.hamlet != null ? S.hamlet : T.riverPath[Math.floor(T.riverPath.length * 0.55)]; centerOn(r % W + 2, (r / W) | 0, fitZoom() * (S.hamlet != null ? 2.6 : 1.6));
+  const free = theme === 'free'; newState(seed, name, undefined, diff, free ? undefined : theme); if (free) { S.mode = 'free'; S.funds = 1e9; document.body.classList.add('free'); } else document.body.classList.remove('free'); seedHamlet(); rebuildNetwork(); recomputeTotals(); U.undo = []; updUndo(); U.guideHide = null; afterLoad(); const r = S.hamlet != null ? S.hamlet : T.riverPath[Math.floor(T.riverPath.length * 0.55)]; centerOn(r % W + 2, (r / W) | 0, fitZoom() * (S.hamlet != null ? 2.6 : 1.6));
   S.tut = tut ? 0 : -1; setTutSet(); setSpeed(tut ? 0 : 1); if (!tut) HOOK.tip('start'); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = '';
   setTool('inspect'); landHint();
 }
@@ -796,7 +805,7 @@ function titleScreen() {
   el.hidden = false;
 }
 function fitZoom() { return Math.min(R.vw / (W * TS), R.vh / (H * TS)); }
-function afterLoad() { setTutSet(); U.inbox = []; renderInbox(); D.linesSeen = null; computeNames(); buildTerrain(); R.dirty = true; U.prevPop = D.tot.pop; renderTop(); renderPanel(true); const g = $('#guide'); g.dataset.k = ''; renderGuide(); }
+function afterLoad() { document.body.classList.toggle('free', S.mode === 'free'); setTutSet(); U.inbox = []; renderInbox(); D.linesSeen = null; computeNames(); buildTerrain(); R.dirty = true; U.prevPop = D.tot.pop; renderTop(); renderPanel(true); const g = $('#guide'); g.dataset.k = ''; renderGuide(); }
 function save(silent) { try { localStorage.setItem(U.saveKey, JSON.stringify(serialize())); if (!silent) toast('保存しました', 'このブラウザに保存されます。'); } catch (e) { if (!silent) toast('保存できませんでした', 'このブラウザでは保存が使えないようです。'); } }
 function loadSaved() { try { const s = localStorage.getItem(U.saveKey); if (!s) return false; deserialize(JSON.parse(s)); U.undo = []; updUndo(); afterLoad(); centerOnHall(); return true; } catch (e) { return false; } }
 function centerOnHall() { const h = S.facs.find(f => f.t === 'cityhall'); if (h) centerOn(h.x + 1, h.y + 1, Math.max(1, fitZoom() * 1.6)); else centerOn(W / 2, H / 2, fitZoom() * 1.4); }

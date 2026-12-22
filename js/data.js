@@ -42,6 +42,15 @@ const FDEF = {
 };
 
 // 道具
+/* 景観（見た目だけ。街の計算には影響しない） */
+const DECO = [null,
+  { name: '並木', glyph: '🌳', cost: 150, on: 'road', desc: '道路にそって木を植える。範囲をドラッグすると、その中の道路すべてに。' },
+  { name: '桜並木', glyph: '🌸', cost: 200, on: 'road', desc: '道路にそって桜を植える。春らしい街並みに。' },
+  { name: 'アーケード', glyph: '⛩', cost: 1200, on: 'road', desc: '道路を屋根つきの商店街にする。名前は町名から自動で付く。' },
+  { name: '遊歩道', glyph: '┄', cost: 300, on: 'path', desc: '歩行者のための小道。川沿いや公園の中にどうぞ。始点から終点までドラッグ。' },
+  { name: '広場', glyph: '▦', cost: 400, on: 'land', desc: '石畳の広場。大きめに置くと噴水ができる。' },
+  { name: '花壇', glyph: '✿', cost: 150, on: 'land', desc: '花でいっぱいの花壇。' },
+];
 const TOOLS = [
   { g: '操作', id: 'inspect', name: '調べる', glyph: '?', kind: 'inspect', desc: 'マスの情報を見る。ドラッグで地図を動かす。' },
   { g: '操作', id: 'walk', name: '歩く', glyph: '歩', kind: 'walk', desc: '地図をタップした場所に降りて、街を歩けます。行きたい場所をタップするか、矢印キー・WASD・画面の十字ボタンで歩きます。' },
@@ -57,6 +66,7 @@ const TOOLS = [
   { g: '交通・産業', id: 'bus', name: 'バス路線', glyph: '⊚', kind: 'bus', desc: '道路の上を始点から終点までドラッグ。停留所が自動でできる。開設5,000万円、運行費は運賃との差額。' },
   ...['station', 'michinoeki', 'port', 'solar', 'thermal'].map(k => ({ g: '交通・産業', id: k, fac: k, name: FDEF[k].name, kind: 'place', desc: FDEF[k].desc })),
   ...['ic', 'stadium'].map(k => ({ g: '大型事業', id: k, fac: k, name: FDEF[k].name, kind: 'place', desc: FDEF[k].desc })),
+  ...DECO.slice(1).map((d, k) => ({ g: '景観', id: 'deco' + (k + 1), deco: k + 1, name: d.name, glyph: d.glyph, kind: 'deco', cost: d.cost, desc: d.desc })),
 ];
 
 // 隣接市町（架空）
