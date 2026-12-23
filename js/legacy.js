@@ -52,7 +52,8 @@ const REQS = {
 // 同じ番号なら同じ街になる乱数
 function prng(s) { return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-function genLegacy(seed, name, diff, want) {
+function genLegacy(seed, name, diff, want, size) {
+  const SZ = { s: 0.45, m: 1, l: 1.9 }[size] || 1; /* 街の大きさ（自由につくる） */
   newState(seed, name, undefined, diff, 'free');
   const rr = prng(seed * 7 + 13), ri = (a, b) => a + Math.floor(rr() * (b - a + 1));
   const types = LEGACY_TYPES.filter(t => t.ok()), L0 = types[Math.floor(rr() * types.length)], L = (want && LEGACY_TYPES.find(t => t.k === want && t.ok())) || L0; /* 選んだ雰囲気（その地形で無理なら地図番号まかせ） */
@@ -86,23 +87,23 @@ function genLegacy(seed, name, diff, want) {
       let side = 0; for (const [cx, cy] of pl.cells.slice(1, -1)) { const px = -dy, py = dx; if (S.road[(cy + py) * W + cx + px] || S.road[(cy - py) * W + cx - px]) side++; }
       if (side > 1 || pl.cells.slice(1).some(([cx, cy]) => T.slopeP[cy * W + cx] > 14)) continue;
       applyPath('road', pl); k++; } };
-    branch(() => nearHall(9), L.core, 3, 7);
-    branch(() => nearHall(14), Math.round(L.core * 0.4), 4, 8);
+    branch(() => nearHall(SZ > 1 ? 12 : 9), Math.round(L.core * SZ), 3, 7);
+    branch(() => nearHall(SZ > 1 ? 20 : 14), Math.round(L.core * 0.4 * SZ), 4, 8);
     rebuildNetwork();
     // 4. 区画：古い中心部（住宅と、街道沿いの商店）
     const kaidoSet = new Set(); for (let i = 0; i < N; i++) if (S.road[i] && Math.hypot(i % W - hx, ((i / W) | 0) - hy) <= 7) kaidoSet.add(i);
     const zoneTile = (z, i) => { if (S.zone[i] || S.road[i] || S.rail[i] || T.water[i] || D.facAt[i] >= 0 || T.slopeP[i] > 15) return; S.zone[i] = z; S.lvl[i] = 0; S.cleared[i] = 1; };
     const zoneAround = (r0, pick) => { for (let i = 0; i < N; i++) { if (!S.road[i]) continue; const x = i % W, y = (i / W) | 0; const d = Math.hypot(x - hx, y - hy); if (d > r0) continue;
       for (let yy = y - 2; yy <= y + 2; yy++) for (let xx = x - 2; xx <= x + 2; xx++) { if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; const j = yy * W + xx; const z = pick(j, d); if (z) zoneTile(z, j); } } };
-    zoneAround(16, (j, d) => (d <= 8 && [...DIRS].some(([dx, dy]) => kaidoSet.has(j + dy * W + dx))) ? 3 : (L.k === 'port' && T.dSea[j] <= 4 && d > 6) ? 5 : 1);
+    zoneAround(SZ < 1 ? 11 : SZ > 1 ? 22 : 16, (j, d) => (d <= 8 && [...DIRS].some(([dx, dy]) => kaidoSet.has(j + dy * W + dx))) ? 3 : (L.k === 'port' && T.dSea[j] <= 4 && d > 6) ? 5 : 1);
     const era = (m, from, to) => { for (let i = 0; i < N; i++) if (S.zone[i] && !S.born[i]) S.born[i] = m; };
     era(1);
     // 5. 高度成長期以降：郊外の住宅団地（碁盤の目）・工業地
     S.month = 200;
     const flatOK = (x, y, w, h) => { let bad = 0; for (let yy = y; yy <= y + h; yy++) for (let xx = x; xx <= x + w; xx++) { if (xx < 2 || yy < 2 || xx >= W - 2 || yy >= H - 2) return false; const i = yy * W + xx; if (T.water[i] || S.road[i] || D.facAt[i] >= 0 || S.zone[i]) bad += 3; else if (T.slopeP[i] > 10) bad++; else if (L.k !== 'river' && L.k !== 'port' && T.flood[i] > 0.5) bad++; } return bad < (w + 1) * (h + 1) * 0.08; };
     let made = 0;
-    for (let tries = 0; tries < 400 && made < L.blocks; tries++) {
-      const ang = rr() * 6.283, dist = ri(14, 30), w = ri(10, 16), h = ri(7, 11), x0 = Math.round(hx + Math.cos(ang) * dist - w / 2), y0 = Math.round(hy + Math.sin(ang) * dist * 0.75 - h / 2);
+    for (let tries = 0; tries < 600 && made < Math.round(L.blocks * SZ); tries++) {
+      const ang = rr() * 6.283, dist = ri(14, SZ > 1 ? 40 : 30), w = ri(10, 16), h = ri(7, 11), x0 = Math.round(hx + Math.cos(ang) * dist - w / 2), y0 = Math.round(hy + Math.sin(ang) * dist * 0.75 - h / 2);
       if (!flatOK(x0, y0, w, h)) continue;
       for (let yy = y0; yy <= y0 + h; yy += 4) road('road', x0, yy, x0 + w, yy, true);
       for (let xx = x0; xx <= x0 + w; xx += 6) road('road', xx, y0, xx, y0 + h, true);
@@ -114,11 +115,11 @@ function genLegacy(seed, name, diff, want) {
       made++; }
     if (L.k === 'sprawl') { let k = 0; for (let i = 0; i < N && k < 26; i++) if (S.road[i] === 2) { const x = i % W, y = (i / W) | 0; if (Math.hypot(x - hx, y - hy) > 18) continue; for (const [dx, dy] of DIRS) { const j = (y + dy) * W + x + dx; if (j >= 0 && j < N && !S.zone[j]) { zoneTile(3, j); k++; } } } }
     // 働く場所：街道の出口寄りに工業地（港町は海沿い）、外側の肥えた土地に農地
-    if (L.k !== 'sprawl') { let k = 0; const lim = L.k === 'port' ? 70 : 40;
+    if (L.k !== 'sprawl') { let k = 0; const lim = Math.round((L.k === 'port' ? 70 : 40) * SZ);
       for (let i = 0; i < N && k < lim; i++) { if (!S.road[i]) continue; const x = i % W, y = (i / W) | 0, d = Math.hypot(x - hx, y - hy); if (d < 9 || d > 18) continue; if (L.k === 'port' ? T.dSea[i] > 6 : !kaido.length) continue;
         for (let yy = y - 2; yy <= y + 2; yy++) for (let xx = x - 2; xx <= x + 2; xx++) { if (xx < 1 || yy < 1 || xx >= W - 1 || yy >= H - 1) continue; const j = yy * W + xx; if (!S.zone[j]) { zoneTile(5, j); if (S.zone[j]) k++; } } } }
     if (L.k === 'oldtown' || L.k === 'river') { let k = 0;
-      for (let i = 0; i < N && k < 110; i++) { if (!S.road[i]) continue; const x = i % W, y = (i / W) | 0, d = Math.hypot(x - hx, y - hy); if (d < 15 || d > 32) continue;
+      for (let i = 0; i < N && k < 110 * SZ; i++) { if (!S.road[i]) continue; const x = i % W, y = (i / W) | 0, d = Math.hypot(x - hx, y - hy); if (d < 15 || d > 32) continue;
         for (let yy = y - 4; yy <= y + 4; yy++) for (let xx = x - 4; xx <= x + 4; xx++) { if (xx < 1 || yy < 1 || xx >= W - 1 || yy >= H - 1) continue; const j = yy * W + xx; if (!S.zone[j] && T.fert[j] > 0.45 && T.slopeP[j] < 8) { zoneTile(6, j); if (S.zone[j]) k++; } } } }
     era(100);
     // 6. 公共施設：役場の近くに最低限。型ごとに「足りないもの」を残す
@@ -146,6 +147,20 @@ function genLegacy(seed, name, diff, want) {
     if (D.util.water < D.util.waterDem * 1.04) S.agree.water = 1; // 井戸も川も足りない土地は、広域水道に入っていた
     // 少しだけ時間を進めて、需要・財政・地名をなじませる
     S.month = 200; for (let k = 0; k < 24; k++) tick();
+    // 街の大きさ：選んだ大きさの人口の幅に収める（大きすぎれば外側の区画を外し、小さければ建物を育てる）
+    const band = { s: [1500, 3200], m: [4000, 6800], l: [8000, 12500] }[size];
+    if (band) { recomputeTotals();
+      const grow = () => { for (let i = 0; i < N; i++) { const z = S.zone[i]; if (!z || D.accDist[i] > 3) continue; const tg = targetLevel(z, i); if (tg > S.lvl[i]) { S.lvl[i] = tg; ensureTown(i); } } settle(); recomputeTotals(); };
+      for (let r = 14, k = 0; D.tot.pop < band[0] && k < 7; k++, r += 6) { /* 足りなければ、道路沿いに住宅を足す（中心に近いほど高層） */
+        if (k >= 2) for (let t = 0; t < 30; t++) { const ang = rr() * 6.283, dist = ri(12, r + 8), w = ri(8, 13), h = ri(6, 9), x0 = Math.round(hx + Math.cos(ang) * dist - w / 2), y0 = Math.round(hy + Math.sin(ang) * dist * 0.75 - h / 2);
+          if (!flatOK(x0, y0, w, h)) continue; for (let yy = y0; yy <= y0 + h; yy += 4) road('road', x0, yy, x0 + w, yy, true); for (let xx = x0; xx <= x0 + w; xx += 6) road('road', xx, y0, xx, y0 + h, true);
+          let bd = 1e9, bp = null; for (let i = 0; i < N; i++) { if (!S.road[i]) continue; const x = i % W, y = (i / W) | 0; if (x >= x0 && x <= x0 + w && y >= y0 && y <= y0 + h) continue; const d = Math.hypot(x - (x0 + w / 2), y - (y0 + h / 2)); if (d < bd) { bd = d; bp = [x, y]; } }
+          if (bp) road('road', bp[0], bp[1], Math.min(Math.max(bp[0], x0), x0 + w), Math.min(Math.max(bp[1], y0), y0 + h)); for (let yy = y0; yy <= y0 + h; yy++) for (let xx = x0; xx <= x0 + w; xx++) zoneTile(1, yy * W + xx); break; }
+        rebuildNetwork(); zoneAround(r, (j, d) => d < 8 ? 2 : 1); grow(); }
+      if (false) { for (let i = 0; i < N; i++) { const z = S.zone[i]; if (!z || D.accDist[i] > 3) continue; const tg = targetLevel(z, i); if (tg > S.lvl[i]) { S.lvl[i] = tg; ensureTown(i); } } settle(); }
+      if (D.tot.pop > band[1]) { const tl = []; for (let i = 0; i < N; i++) if (S.zone[i]) tl.push([Math.hypot(i % W - hx, ((i / W) | 0) - hy), i]); tl.sort((a, b) => b[0] - a[0]);
+        for (let k = 0; k < tl.length && D.tot.pop > band[1];) { for (let n = 0; n < 24 && k < tl.length; n++, k++) { const i = tl[k][1]; S.zone[i] = 0; S.lvl[i] = 0; } recomputeTotals(); }
+        settle(); } }
     recomputeTotals(); if (D.util.water < D.util.waterDem * 1.06) S.agree.water = 1; // なじませた後も水が足りなければ、広域水道に入っていたことにする
   } finally { for (const k in hooks) HOOK[k] = hooks[k]; S.gen = 0; }
   // 引き継ぎ時点を「いま」にする

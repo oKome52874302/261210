@@ -304,7 +304,7 @@ const TUT_FREE = [
     say: ['地図はドラッグで動かせて、ピンチやホイールで拡大できます。大きく拡大すると、建物の形やお店の名前まで見えますよ。', '「調べる」を選んで、気になる建物をタップしてみてください。'] },
   { t: '② 何か足してみる', tool: 'z1', done: () => U.undo.length > 0, ok: 'できました！ 間違えたら、上の「戻す」で取り消せます。',
     say: ['道路・住宅地・お店・駅……左の道具から好きなものを選んで、地図の上でドラッグ（施設はタップ）します。', '「✅ 決定」を押すと、できあがります。まずは何かひとつ、置いてみましょう。'] },
-  { t: '③ 景観で飾る', tool: 'deco2', done: () => S.deco.some(v => v), ok: 'きれい！ 景観は見た目だけなので、好きなだけ飾ってください。',
+  { t: '③ 景観で飾る', tool: 'deco2', go: () => { /* 道路の多い場所（役場のまわり）へ地図を動かす */ const h = S.facs.find(f => f.t === 'cityhall'); if (h) centerOn(h.x + 1, h.y + 1, Math.max(1.6, fitZoom() * 2.2)); }, done: () => S.deco.some(v => v), ok: 'きれい！ 景観は見た目だけなので、好きなだけ飾ってください。',
     say: ['左の「景観」には、並木・桜並木・アーケード・遊歩道・広場・花壇があります。', '道路のある範囲をドラッグすると、その中の道路に桜並木が植わりますよ。'] },
   { t: '④ 時間を進める', target: '.speed', done: () => S.month >= 3, ok: '時間が動きだしました！ 区画には、だんだん建物が育っていきます。',
     say: ['上の ▶ で時間が進みます。季節がめぐって、桜が咲いたり、雪が積もったりします。', '引っ越しやお店の開店、お祭りのお知らせは「まちの声」タブに流れてきます。'] },
@@ -336,7 +336,7 @@ function renderTut() {
     el.classList.toggle('scene', !!st.scene && !mini); document.body.classList.toggle('tutScene', !!st.scene && !mini);
     const b = (id, fn) => { const e = el.querySelector(id); if (e) e.onclick = fn; };
     b('#tLook', lookLink); b('#tHam', lookHam);
-    b('#tGo', () => { U.tutOpen = false; setTool(stTool); el.dataset.k = ''; renderTut(); }); b('#tNext', tutNext); b('#tSkip', () => { U.skipOk = true; tutNext(); });
+    b('#tGo', () => { U.tutOpen = false; setTool(stTool); el.dataset.k = ''; if (st.go) st.go(); renderTut(); }); b('#tNext', tutNext); b('#tSkip', () => { U.skipOk = true; tutNext(); });
     b('#tMin', () => { U.tutOpen = false; U.tutSeen = S.tut; el.dataset.k = ''; renderTut(); });
     b('#tEnd', () => { S.tut = -1; document.body.classList.remove('tutScene'); try { localStorage.setItem(tutKey(), '1'); } catch (e) { } renderTut(); renderGuide(); });
   }
@@ -744,8 +744,8 @@ function newGameDialog(pre) {
     <canvas id="preview"></canvas>
     <div class="row" style="margin-top:8px;align-items:end"><button id="reroll">別の地形にする</button><div class="field" style="margin:0;flex:1"><label for="seedIn">地形番号（友達と同じ番号なら同じ地図）</label><input id="seedIn" inputmode="numeric" value="${seed0}"></div></div>
     <div class="field"><label for="nm">まちの名前</label><input id="nm" value="あさひ町" maxlength="16"></div>
-    ${FR ? `<div class="field"><label>街の雰囲気</label><div class="seg vibe">${VIBES.map((v, k) => { const no = v.k === 'port' && TT.k === 'basin'; return `<label${no ? ' class="off"' : ''}><input type="radio" name="vibe" value="${v.k}"${k === 0 ? ' checked' : ''}${no ? ' disabled' : ''}>${v.n}<br><small>${no ? '盆地には海がないため選べません' : v.d}</small></label>`; }).join('')}</div></div>` : ''}
-    ${FR ? '<p class="locked">はじめから人口数千人の街があります。お金は無限、支持率・災害・点数はありません。道路・建物・鉄道・景観を自由に足して、街を描いてください。</p><div hidden>' : ''}<div class="field"><label>難易度</label><div class="seg">
+    ${FR ? `<div class="field"><label>街の雰囲気</label><div class="seg vibe">${VIBES.map((v, k) => { const no = v.k === 'port' && TT.k === 'basin'; return `<label${no ? ' class="off"' : ''}><input type="radio" name="vibe" value="${v.k}"${k === 0 ? ' checked' : ''}${no ? ' disabled' : ''}>${v.n}<br><small>${no ? '盆地には海がないため選べません' : v.d}</small></label>`; }).join('')}</div></div><div class="field"><label>街の大きさ</label><div class="seg">${[['s', '小さめ', '人口2千人ほど・余白が多い'], ['m', 'ふつう', '人口5千人ほど'], ['l', '大きめ', '人口1万人ほど']].map(([k, n, d]) => `<label><input type="radio" name="tsz" value="${k}"${k === 'm' ? ' checked' : ''}>${n}<br><small>${d}</small></label>`).join('')}</div></div>` : ''}
+    ${FR ? '<p class="locked">はじめから街があります。お金は無限、支持率・災害・点数はありません。道路・建物・鉄道・景観を自由に足して、街を描いてください。</p><div hidden>' : ''}<div class="field"><label>難易度</label><div class="seg">
       <label><input type="radio" name="df" value="easy" checked>かんたん<br><small>資金100億円・災害少なめ・水に余裕・ゲームオーバーなし</small></label>
       <label><input type="radio" name="df" value="normal">ふつう<br><small>資金60億円</small></label>
       <label><input type="radio" name="df" value="hard">むずかしい<br><small>資金30億円・災害多め</small></label></div></div>
@@ -760,7 +760,7 @@ function newGameDialog(pre) {
     el.querySelector('#reroll').onclick = () => { seed = Math.floor(seed / 1e6) * 1e6 + ((Math.random() * 1e6) | 0); si.value = seed; drawPreview(pv, seed); };
     si.oninput = () => { const v = parseInt(si.value.replace(/[^0-9]/g, ''), 10); if (v >= 0 && v < 1e9) { seed = v; drawPreview(pv, seed); sum.textContent = ttypeOf(seed).n; } };
     el.querySelector('#qPrev').onclick = () => { closeModal(); newGameDialog(FR ? { mode: 'free' } : { mode: 'zero', type: st.type, n: st.n }); }; bindBack(el); if (FR) el.querySelector('#go').textContent = 'この街ではじめる';
-    el.querySelector('#go').onclick = () => { $('#title').hidden = true; const nm = el.querySelector('#nm').value.trim() || 'あさひ町'; const df = el.querySelector('input[name=df]:checked').value, tu = el.querySelector('#tutChk').checked; const lim = FR ? 0 : +el.querySelector('input[name=lim]:checked').value; closeModal(); if (FR) { startFree(seed, nm, tu, (el.querySelector('input[name=vibe]:checked') || {}).value || ''); return; } startNew(seed, nm, df, tu, st.theme); setLimit(lim); };
+    el.querySelector('#go').onclick = () => { $('#title').hidden = true; const nm = el.querySelector('#nm').value.trim() || 'あさひ町'; const df = el.querySelector('input[name=df]:checked').value, tu = el.querySelector('#tutChk').checked; const lim = FR ? 0 : +el.querySelector('input[name=lim]:checked').value; closeModal(); if (FR) { startFree(seed, nm, tu, (el.querySelector('input[name=vibe]:checked') || {}).value || '', (el.querySelector('input[name=tsz]:checked') || {}).value || 'm'); return; } startNew(seed, nm, df, tu, st.theme); setLimit(lim); };
   });
 }
 // 「街を引き継ぐ」の設定：地図番号と難易度だけ。街の型は番号から決まる
@@ -808,9 +808,9 @@ const VIBES = [
   { k: 'port', n: '港町', d: '海辺に家と工場が並ぶ' },
   { k: 'river', n: '川沿いの町', d: '川の両岸に広がる町' },
 ];
-function startFree(seed, name, tut, vibe) {
+function startFree(seed, name, tut, vibe, size) {
   modal('<h2>街を用意しています…</h2><p>道路と家を並べています。</p>', () => { });
-  setTimeout(() => { const L = genLegacy(seed, name, 'easy', vibe); S.mode = 'free'; S.funds = 1e9; S.approval = 80; S.req = null; S.bonds = []; S.chron = []; chron(`「${S.name}」の街づくりがはじまる（人口 ${D.tot.pop.toLocaleString()}人）`);
+  setTimeout(() => { const L = genLegacy(seed, name, 'easy', vibe, size); S.mode = 'free'; S.tsize = size; S.funds = 1e9; S.approval = 80; S.req = null; S.bonds = []; S.chron = []; chron(`「${S.name}」の街づくりがはじまる（人口 ${D.tot.pop.toLocaleString()}人）`);
     closeModal(); $('#title').hidden = true; U.undo = []; updUndo(); U.guideHide = null; afterLoad(); centerOnHall(); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = ''; setTool('inspect');
     if (tut) { S.tut = 0; setTutSet(); setSpeed(0); renderTut(); renderGuide(); } else { S.tut = -1; setSpeed(1); } landHint(); if (vibe && L.k !== vibe) toast('この地形では選んだ雰囲気の街がつくれませんでした', `川や海の形が合わなかったため、「${(VIBES.find(v => v.k === L.k) || {}).n || L.n}」になりました。別の地形番号なら選べるかもしれません。`); }, 60);
 }
