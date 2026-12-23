@@ -52,10 +52,10 @@ const REQS = {
 // 同じ番号なら同じ街になる乱数
 function prng(s) { return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-function genLegacy(seed, name, diff) {
+function genLegacy(seed, name, diff, want) {
   newState(seed, name, undefined, diff, 'free');
   const rr = prng(seed * 7 + 13), ri = (a, b) => a + Math.floor(rr() * (b - a + 1));
-  const types = LEGACY_TYPES.filter(t => t.ok()), L = types[Math.floor(rr() * types.length)];
+  const types = LEGACY_TYPES.filter(t => t.ok()), L0 = types[Math.floor(rr() * types.length)], L = (want && LEGACY_TYPES.find(t => t.k === want && t.ok())) || L0; /* 選んだ雰囲気（その地形で無理なら地図番号まかせ） */
   const hooks = {}; for (const k of ['tip', 'toast', 'event', 'gameover', 'year']) { hooks[k] = HOOK[k]; HOOK[k] = () => { }; }
   S.funds = 1e9; S.gen = 1; S.tut = 0; S.month = 0;
   try {
