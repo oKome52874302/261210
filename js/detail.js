@@ -81,8 +81,9 @@ function drawDetailWorld(g, x0, y0, x1, y1) {
   }
   /* 公園の木：大きさと位置をばらつかせた丸を少しだけ */
   if (z >= DZ.shape) for (const f of S.facs) { if (f.t !== 'park' && f.t !== 'bigpark') continue; const d = FDEF[f.t]; if (f.x + d.w < x0 || f.x > x1 || f.y + d.h < y0 || f.y > y1) continue;
-    const n = d.w * d.h * 2; for (let k = 0; k < n; k++) { const rx = hash2(f.x * 7 + k, f.y, 61), ry = hash2(f.x, f.y * 7 + k, 62); if (Math.abs(rx - 0.5) < 0.08 || Math.abs(ry - 0.5) < 0.08) continue; /* 十字の小道はあける */
-      const r = 1.6 + hash2(k, f.x + f.y, 63) * 1.4; g.fillStyle = dk ? 'rgba(80,130,90,.55)' : 'rgba(110,170,100,.55)'; g.beginPath(); g.arc((f.x + 0.3 + rx * (d.w - 0.6)) * TS, (f.y + 0.3 + ry * (d.h - 0.6)) * TS, r, 0, 7); g.fill(); } }
+    g.globalAlpha = 1; const n = d.w * d.h * 2; for (let k = 0; k < n; k++) { const rx = hash2(f.x * 7 + k, f.y, 61), ry = hash2(f.x, f.y * 7 + k, 62); if (Math.abs(rx - 0.5) < 0.08 || Math.abs(ry - 0.5) < 0.08) continue; /* 十字の小道はあける */
+      const r = 1.6 + hash2(k, f.x + f.y, 63) * 1.4; g.fillStyle = treeCols('tree', dk)[0]; g.globalAlpha = 0.6; g.beginPath(); g.arc((f.x + 0.3 + rx * (d.w - 0.6)) * TS, (f.y + 0.3 + ry * (d.h - 0.6)) * TS, r, 0, 7); g.fill(); } }
+  g.globalAlpha = 1;
 }
 
 /* 建物名と番地（画面座標）。重なる文字は出さない */
@@ -190,7 +191,7 @@ function drawDeco(g, x0, y0, x1, y1) {
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (rd(x + dx, y + dy)) segs.push([X + 8, Y + 8, X + 8 + dx * 8, Y + 8 + dy * 8]); if (!any) segs.push([X + 8, Y + 8, X + 8.01, Y + 8]); }
     else if (k === 3) { const horiz = rd(x - 1, y) || rd(x + 1, y); g.fillStyle = dk ? 'rgba(160,110,60,.55)' : 'rgba(246,196,120,.82)'; g.fillRect(X, Y, TS, TS); g.fillStyle = dk ? 'rgba(220,160,90,.4)' : 'rgba(225,120,70,.55)';
       for (let q = 0; q < 4; q++) horiz ? g.fillRect(X + q * 4 + 1, Y + 1, 1.6, TS - 2) : g.fillRect(X + 1, Y + q * 4 + 1, TS - 2, 1.6); }
-    else if (k === 1 || k === 2) { const sak = k === 2, c1 = sak ? (dk ? '#a0607a' : '#f5b3c8') : (dk ? '#2f5a2c' : '#6aaa55'), c2 = sak ? (dk ? '#7a4a5e' : '#ec97b2') : (dk ? '#264a24' : '#4f9244');
+    else if (k === 1 || k === 2) { const [c1, c2] = treeCols(k === 2 ? 'sakura' : 'tree', dk);
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { if (rd(x + dx, y + dy)) continue; for (const t of [(dx + dy > 0) === ((x + y) % 2 === 0) ? 0.3 : 0.7]) { const px = dx ? X + (dx > 0 ? TS - 1.5 : 1.5) : X + t * TS, py = dy ? Y + (dy > 0 ? TS - 1.5 : 1.5) : Y + t * TS;
         g.fillStyle = c2; g.beginPath(); g.arc(px + 0.8, py + 0.8, 3.6, 0, 7); g.fill(); g.fillStyle = c1; g.beginPath(); g.arc(px, py, 3.4, 0, 7); g.fill(); } } }
   }

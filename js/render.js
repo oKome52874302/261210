@@ -212,6 +212,7 @@ function draw() {
     fg.putImageData(img, 0, 0);
   }
   g.imageSmoothingEnabled = true; if (at) g.filter = `blur(${Math.max(1, 5 * z)}px)`; g.drawImage(R.fc, 0, 0, W * TS, H * TS); g.filter = 'none';
+  if (!(R.ls > 1)) drawSeasonGround(g);
   // 堤防
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * W + x;
@@ -287,7 +288,8 @@ function draw() {
     g.fillStyle = nb.conn ? '#3a9d4a' : '#9aa5aa'; g.beginPath(); g.arc(bx + 12, by + 13, 4, 0, 7); g.fill();
     g.fillStyle = p.label; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText(txt, bx + 21, by + 14);
   }
-  const bub = drawBubble(g, cam);
+  let fx = false; if (!(R.ls > 1)) { const nw = performance.now(); fx = drawFest(g, nw); fx = drawWeatherFx(g, R.vw, R.vh, nw) || fx; }
+  const bub = drawBubble(g, cam) || fx;
   if (drawLinkTargets(g, cam)) { R.dirty = false; R.anim = true; return; }
   R.anim = bub; R.dirty = false;
 }

@@ -14,8 +14,9 @@ const hx3 = (a, b, s) => hash2(a, b, s);
 /* 小マスの地図をつくる（街が変わったら作り直す） */
 function build3D() {
   const n = V3.sub, SW = W * n, SH = H * n, N3 = SW * SH;
-  const g = R.v3 || (R.v3 = {}); if (g.ver === D.ver && g.sw === SW) return g;
-  g.ver = D.ver; g.sw = SW; g.sh = SH; g.h = new Float32Array(N3); g.wc = new Uint8Array(N3 * 3); g.fc = new Uint8Array(N3 * 3); g.k = new Uint8Array(N3); g.trees = [];
+  const sk = D.ver + ':' + seasonOf() + (snowCover() ? 's' : ''), g = R.v3 || (R.v3 = {}); if (g.ver === sk && g.sw === SW) return g;
+  const SNOW = seasonOf() === 'winter' && snowCover(), AUT = seasonOf() === 'autumn' && S.month % 12 + 1 >= 10;
+  g.ver = sk; g.sw = SW; g.sh = SH; g.h = new Float32Array(N3); g.wc = new Uint8Array(N3 * 3); g.fc = new Uint8Array(N3 * 3); g.k = new Uint8Array(N3); g.trees = [];
   const setF = (j, c) => { g.fc[j * 3] = c[0]; g.fc[j * 3 + 1] = c[1]; g.fc[j * 3 + 2] = c[2]; };
   const setB = (j, h, c, k) => { g.h[j] = h / V3.m; g.wc[j * 3] = c[0]; g.wc[j * 3 + 1] = c[1]; g.wc[j * 3 + 2] = c[2]; g.k[j] = k; };
   const rd = (x, y) => x >= 0 && y >= 0 && x < W && y < H && S.road[y * W + x] > 0;
@@ -32,6 +33,7 @@ function build3D() {
       else if (z && l) c = z === 1 ? V3C.yard : z === 2 ? V3C.yard : V3C.plaza;
       else if (z) c = V3C.lot;
       else c = V3C.grass;
+      if (SNOW && !S.road[i] && !T.water[i] && !S.rail[i]) c = [236 - (a + b) % 2 * 6, 240 - (a + b) % 2 * 4, 244]; else if (AUT && c === V3C.grass) c = [176, 172, 112];
       const dc = S.deco ? S.deco[i] : 0; /* 景観 */
       if (dc === 3 && S.road[i]) c = (a + b) % 2 ? [204, 176, 146] : [190, 160, 132];
       else if (dc === 4) c = (a + b) % 2 ? [222, 204, 170] : [212, 194, 160];
@@ -78,7 +80,8 @@ function render3D(cv, cam) {
   if (!R.v3buf || R.v3buf.width !== w || R.v3buf.height !== h) { R.v3buf = document.createElement('canvas'); R.v3buf.width = w; R.v3buf.height = h; R.v3img = R.v3buf.getContext('2d').createImageData(w, h); }
   const img = R.v3img, px = img.data, night = !!R.night, hz = Math.round(h * 0.5) + (cam.pitch || 0) * h, focal = (w / 2) / Math.tan(V3.fov / 2), eye = (cam.eye || V3.eye) / V3.m;
   const dirX = Math.cos(cam.a), dirY = Math.sin(cam.a), plX = -dirY * Math.tan(V3.fov / 2), plY = dirX * Math.tan(V3.fov / 2);
-  const skyT = night ? [12, 20, 48] : [118, 176, 232], skyH = night ? [44, 58, 98] : [214, 232, 246], fog = skyH, amb = night ? 0.42 : 1;
+  const wt = weatherOf(), grey = wt === 'rain' || wt === 'snow' || wt === 'cloud';
+  const skyT = night ? [12, 20, 48] : grey ? (wt === 'rain' ? [128, 136, 148] : [170, 178, 188]) : [118, 176, 232], skyH = night ? [44, 58, 98] : grey ? [206, 210, 216] : [214, 232, 246], fog = skyH, amb = night ? 0.42 : wt === 'rain' ? 0.86 : 1;
   const zb = R.v3z && R.v3z.length === w ? R.v3z : (R.v3z = new Float32Array(w));
   const put = (o, r, g, b) => { px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = 255; };
   for (let x = 0; x < w; x++) {
@@ -141,13 +144,14 @@ function render3D(cv, cam) {
     const yG = (hz + eye * focal / s.d) * sc, unit = focal / s.d / V3.m * sc; /* 1m の画面上の長さ */
     if (s.t === 'arc') { if (s.d > zc + 1) continue; /* アーケードの屋根と看板 */ const y5 = (hz + (eye - 5 / V3.m) * focal / s.d) * sc, ww = 4 * V3.sub * V3.m * unit * 0.5; g.globalAlpha = 0.9 - ff * 0.6; g.fillStyle = night ? '#7a5a3a' : '#f3c47e'; g.fillRect(X - ww, y5 - 0.6 * unit, ww * 2, 0.6 * unit); g.fillStyle = night ? '#ffd27a' : '#d9663a'; const fs = clamp(unit * 1.3, 11, 24); g.font = `800 ${fs}px "BIZ UDPGothic",sans-serif`; const tw = g.measureText(s.name).width + 16; g.beginPath(); g.roundRect(X - tw / 2, y5 - 0.6 * unit - fs - 10, tw, fs + 10, 4); g.fill(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s.name, X, y5 - 0.6 * unit - fs / 2 - 5); g.fillStyle = night ? '#5a4030' : '#c9a070'; g.fillRect(X - ww, y5, 0.4 * unit, yG - y5); g.fillRect(X + ww - 0.4 * unit, y5, 0.4 * unit, yG - y5); g.globalAlpha = 1; continue; }
     if (s.t === 'train') { if (s.d > zc + 1) continue; const hh = 3.6 * unit, ww = 9 * unit; g.globalAlpha = 1 - ff * 0.8; g.fillStyle = '#e9edf0'; g.beginPath(); g.roundRect(X - ww / 2, yG - hh - 0.3 * unit, ww, hh, hh * 0.18); g.fill(); g.fillStyle = s.col; g.fillRect(X - ww / 2, yG - hh * 0.42, ww, hh * 0.16); g.fillStyle = night ? '#ffe9a8' : '#5b7a99'; for (let q = -3; q <= 3; q++) g.fillRect(X + q * ww / 7.6 - ww / 22, yG - hh * 0.86, ww / 11, hh * 0.3); g.globalAlpha = 1; continue; }
-    if (s.t === 'tree') { if (s.d > zc + 0.5) continue; const hh = 6 * s.s * unit, r = 2.4 * s.s * unit; g.globalAlpha = 1 - ff * 0.8; g.fillStyle = night ? '#3a2e22' : '#7a5a3a'; g.fillRect(X - r * 0.12, yG - hh * 0.55, r * 0.24, hh * 0.55); g.fillStyle = s.sak ? (night ? '#7a4a5c' : ['#f7bfd0', '#f2a9c0', '#fbd3df'][Math.floor(s.s * 13) % 3]) : night ? '#1f3a26' : ['#5f9a4d', '#6aa857', '#4e8a44'][Math.floor(s.s * 7) % 3]; g.beginPath(); g.ellipse(X, yG - hh * 0.7, r, hh * 0.38, 0, 0, 7); g.fill(); g.globalAlpha = 1; }
+    if (s.t === 'tree') { if (s.d > zc + 0.5) continue; const hh = 6 * s.s * unit, r = 2.4 * s.s * unit; g.globalAlpha = 1 - ff * 0.8; g.fillStyle = night ? '#3a2e22' : '#7a5a3a'; g.fillRect(X - r * 0.12, yG - hh * 0.55, r * 0.24, hh * 0.55); const tc = treeCols(s.sak ? 'sakura' : 'tree', night); g.fillStyle = tc[1]; g.beginPath(); g.ellipse(X + r * 0.08, yG - hh * 0.66, r, hh * 0.38, 0, 0, 7); g.fill(); g.fillStyle = tc[0]; g.beginPath(); g.ellipse(X - r * 0.06, yG - hh * 0.72, r * 0.9, hh * 0.33, 0, 0, 7); g.fill(); g.globalAlpha = 1; }
     else if (s.t === 'npc') { if (s.d > zc + 0.5) continue; const hh = 1.7 * unit; g.fillStyle = s.col; g.beginPath(); g.roundRect(X - hh * 0.16, yG - hh * 0.8, hh * 0.32, hh * 0.62, hh * 0.08); g.fill(); g.fillStyle = night ? '#a88' : '#f2d2b6'; g.beginPath(); g.arc(X, yG - hh * 0.9, hh * 0.12, 0, 7); g.fill(); g.fillStyle = '#444'; g.fillRect(X - hh * 0.12, yG - hh * 0.2, hh * 0.09, hh * 0.2); g.fillRect(X + hh * 0.03, yG - hh * 0.2, hh * 0.09, hh * 0.2); }
     else { if (s.d > zc + 2.5 && s.t === 'sign') continue; const y = s.t === 'sign' ? yG - 4.2 * unit : (hz + (eye - s.h / V3.m - 0.3) * focal / s.d) * sc, fs = clamp(unit * (s.t === 'sign' ? 1.4 : 2.2), 11, 22);
       g.font = `700 ${fs}px "BIZ UDPGothic",sans-serif`; const tw = g.measureText(s.name).width + 14, bh = fs + 10; g.globalAlpha = 1 - ff * 0.7;
       g.fillStyle = s.st ? '#1a73e8' : s.t === 'fac' ? 'rgba(32,33,36,.78)' : '#fff'; g.strokeStyle = s.col || 'transparent'; g.lineWidth = 2; g.beginPath(); g.roundRect(X - tw / 2, y - bh, tw, bh, 6); g.fill(); if (s.t === 'sign') g.stroke();
       if (s.t === 'sign') { g.fillStyle = s.col; g.fillRect(X - 1, y, 2, Math.max(0, yG - y)); }
       g.fillStyle = s.t === 'sign' ? '#202124' : '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText((s.st ? '🚉 ' : '') + s.name, X, y - bh / 2 + 1); g.globalAlpha = 1; } }
+  drawWeatherFx(g, outW, outH, performance.now(), R.dpr || 1); /* 雨・雪 */
 }
 
 /* 目線モードでの移動：前後に歩き、左右は向きを変える。建物と水には入れない */

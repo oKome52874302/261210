@@ -400,7 +400,7 @@ function renderTop() {
     // 警告があるときは地図の上に⚠️を出す（情報パネルを開いているとき・チュートリアル中は出さない）
     const c = $('#warnChip'), open = document.body.classList.contains('dock') || $('#side').classList.contains('open');
     if (c) { const show = n && !open && !tutOn() && $('#guide').hidden; /* ガイドが出ているときは、そちらで困りごとを伝える */ c.hidden = !show; if (show) { const tx = `⚠️ ${ws[0][0]}${n > 1 ? `<small>ほか${n - 1}件</small>` : ''}`; if (c.dataset.t !== tx) { c.dataset.t = tx; c.innerHTML = tx; c.setAttribute('aria-label', `警告：${ws.map(x => x[0]).join('、')}`); } } } }
-  $('#cityName').textContent = S.name; $('#date').textContent = `${yearOf(S.month)}年${S.month % 12 + 1}月${S.limit && !S.final ? `・あと${Math.ceil(limitLeft() / 12)}年` : ''}`;
+  $('#cityName').textContent = S.name; $('#date').dataset.wx = WEATHER[weatherOf()].ic; $('#date').textContent = `${yearOf(S.month)}年${S.month % 12 + 1}月${S.limit && !S.final ? `・あと${Math.ceil(limitLeft() / 12)}年` : ''}`; $('#date').title = `${{ spring: '春', summer: '夏', autumn: '秋', winter: '冬' }[seasonOf()]}・${WEATHER[weatherOf()].n}`;
   $('#kFunds').textContent = fmtMoney(S.funds); $('#kFunds').className = 'num' + (S.funds < 0 ? ' down' : '');
   const n = D.fin ? D.fin.net : 0; $('#kNet').textContent = D.fin ? (n >= 0 ? '+' : '') + fmtMoney(n).replace('−', '-') + '/月' : ''; $('#kNet').className = 'num ' + (n >= 0 ? 'up' : 'down');
   $('#kPop').textContent = fmtN(D.tot.pop) + '人';

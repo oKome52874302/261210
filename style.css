@@ -463,3 +463,6 @@ body.fp #ride{z-index:7}
 
 /* 自由モード：お金・支持率・政治の表示を消す */
 body.free .kpi:has(#kFunds),body.free .kpi:has(#kAp),body.free .tabs [data-tab="fin"],body.free .tabs [data-tab="nb"],body.free #inboxChip,body.free #warnChip{display:none!important}
+
+/* 天気アイコン：幅をとらないように日付の右に重ねる（上のバーが折り返さない） */
+#date{position:relative}#date::after{content:attr(data-wx);position:absolute;left:100%;top:50%;transform:translateY(-50%);padding-left:4px;font-size:.95em;white-space:nowrap}
