@@ -37,6 +37,7 @@ function genTownName(x, y, era) {
       n = rpick(NM.pre, r(5)) + rpick(suf, r(6));
       if (r(7) < 0.12) n = rpick(['北', '南', '東', '西', '新', '上', '下', '中'], r(8)) + n;
     }
+    if (/(.)\1/.test(n)) continue; /* 「美園園」のような重ね字は使わない */
     if (!S.towns.some(t => t.name === n) && !S.neighbors.some(nb => nb.name.startsWith(n))) return n;
   }
   return '新町' + S.towns.length;

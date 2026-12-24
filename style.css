@@ -490,3 +490,15 @@ body.c3walk #c3pad{display:grid}body.c3walk #c3help,body.c3ride #c3help{display:
 #c3pad [data-h=f]{grid-column:2;grid-row:1}#c3pad [data-h=l]{grid-column:1;grid-row:2}#c3pad [data-h=b]{grid-column:2;grid-row:2}#c3pad [data-h=r]{grid-column:3;grid-row:2}
 body.c3walk #c3rotL,body.c3walk #c3rotR,body.c3walk #c3tilt,body.c3walk #c3auto,body.c3ride #c3rotL,body.c3ride #c3rotR,body.c3ride #c3tilt,body.c3ride #c3auto{display:none}
 @media (max-width:900px){#c3pad{grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,46px);right:8px;bottom:8px}}
+@media (max-width:600px){#c3pad{bottom:110px}}
+/* スマホ：自由につくるでは人口の行をなくし、上のバーを1行に（人口は日付の横に小さく） */
+@media (max-width:900px){
+  body.free .kpis{display:none}
+  body.free #top{flex-wrap:nowrap}
+  body.free .brand{min-width:0;flex:1 1 auto;display:flex;flex-direction:column;line-height:1.15}
+  body.free .brand b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.free #date{font-size:11px;white-space:nowrap}
+  body.free #date::after{position:static;transform:none;padding-left:3px}
+  body.free .brand::after{content:attr(data-pop);font-size:11px;color:var(--mute)}
+}
+@media (max-width:600px){ body.free #top .speed button{min-width:30px} body.free #undoBtn,body.free #sideBtn{padding:0 6px} }

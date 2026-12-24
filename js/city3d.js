@@ -33,12 +33,12 @@ function init3D() {
   if (!C3.ready) {
     const T3 = THREE, phone = matchMedia('(max-width: 900px)').matches;
     C3.phone = phone;
-    C3.rd = new T3.WebGLRenderer({ canvas: cv, antialias: !phone, preserveDrawingBuffer: false });
+    C3.rd = new T3.WebGLRenderer({ canvas: cv, antialias: !phone, preserveDrawingBuffer: false, logarithmicDepthBuffer: true }); /* 地上の視点でも奥行きが崩れない */
     C3.rd.setPixelRatio(Math.min(phone ? 1.5 : 2, devicePixelRatio || 1));
     C3.rd.shadowMap.enabled = !phone; C3.rd.shadowMap.type = T3.PCFSoftShadowMap;
     C3.scene = new T3.Scene();
     C3.cam = new T3.PerspectiveCamera(42, 1, 0.05, 600);
-    C3.hemi = new T3.HemisphereLight(0xdfeeff, 0x6b7a55, 0.75); C3.scene.add(C3.hemi);
+    C3.hemi = new T3.HemisphereLight(0xdfeeff, 0xb8b4a6, 0.95); /* 下からの照り返しを明るく（高架下・ひさしの裏が真っ黒にならない） */ C3.scene.add(C3.hemi);
     C3.sun = new T3.DirectionalLight(0xfff3dd, 1.1); C3.sun.position.set(-50, 80, -30);
     C3.sun.castShadow = !phone; const sc = C3.sun.shadow.camera; sc.left = -70; sc.right = 70; sc.top = 55; sc.bottom = -55; sc.near = 1; sc.far = 260;
     C3.sun.shadow.mapSize.set(4096, 4096); C3.sun.shadow.bias = -0.0006; C3.sun.shadow.normalBias = 0.02;
@@ -111,14 +111,14 @@ function buildCity3D(force) {
   const sky = night ? 0x0b1430 : wt === 'rain' ? 0x9aa4b0 : wt === 'snow' || wt === 'cloud' ? 0xc4ccd4 : 0xa9d0f0;
   C3.rd.setClearColor(sky); C3.scene.fog.color.set(night ? 0x0b1430 : wt === 'sun' ? 0xd5e6f2 : sky);
   C3.sun.intensity = night ? 0.12 : wt === 'sun' ? 1.15 : 0.55; C3.sun.color.set(night ? 0x8aa0ff : 0xfff1d8);
-  C3.hemi.intensity = night ? 0.28 : wt === 'sun' ? 0.75 : 0.95; C3.hemi.color.set(night ? 0x4a5a90 : 0xe2efff);
+  C3.hemi.intensity = night ? 0.4 : wt === "sun" ? 0.95 : 1.1; C3.hemi.color.set(night ? 0x4a5a90 : 0xe2efff); C3.hemi.groundColor.set(night ? 0x3a3a48 : snow ? 0xd8dce0 : 0xb8b4a6);
 
   // 地面
   const geo = new T3.PlaneGeometry(W, H, W, H); geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
   const C = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
-  const cGrass = snow ? C(0xeef1f4) : aut ? C(0xa9a86a) : se === 'winter' ? C(0xa8a27e) : C(0x7fa35c), cForest = snow ? C(0xdfe5e8) : aut ? C(0x9c7a3a) : C(0x4d7f3e),
-    cFarm = snow ? C(0xe8ebee) : se === 'summer' || se === 'spring' ? C(0x9cc26a) : C(0xc9b47a), cTown = snow ? C(0xe4e7ea) : C(0xb9b6ad), cSand = C(0xe2d6ae), cBed = C(0x7d8a70), cRock = snow ? C(0xf4f6f8) : C(0x9a9a88);
+  const cGrass = snow ? C(0xeef1f4) : aut ? C(0xa9a86a) : se === 'winter' ? C(0xa8a27e) : C(0x7d9a5f), cForest = snow ? C(0xdfe5e8) : aut ? C(0x9c7a3a) : C(0x4d7f3e),
+    cFarm = snow ? C(0xe8ebee) : se === 'summer' || se === 'spring' ? C(0x93ab6c) : C(0xc4b07c), cTown = snow ? C(0xe4e7ea) : C(0xb9b6ad), cSand = C(0xe2d6ae), cBed = C(0x7d8a70), cRock = snow ? C(0xf4f6f8) : C(0x9a9a88);
   for (let k = 0; k < pos.count; k++) {
     const x = k % (W + 1), y = (k / (W + 1)) | 0; pos.setY(k, C3.vh[y * (W + 1) + x]);
     const tx = Math.min(W - 1, x), ty = Math.min(H - 1, y), i = ty * W + tx; let c;
@@ -131,7 +131,7 @@ function buildCity3D(force) {
     const j = (Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1 * 0.05; col[k * 3] = c[0] * (0.97 + j); col[k * 3 + 1] = c[1] * (0.97 + j); col[k * 3 + 2] = c[2] * (0.97 + j);
   }
   geo.setAttribute('color', new T3.BufferAttribute(col, 3)); geo.computeVertexNormals();
-  const ground = new T3.Mesh(geo, new T3.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 })); ground.receiveShadow = true; g.add(ground);
+  const ground = new T3.Mesh(geo, new T3.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, color: 0xc4c4c4 })); /* 地面の色を少し落ち着かせる */ ground.receiveShadow = true; g.add(ground);
   // 地図の外も少し続いて見えるように
   const skirt = new T3.Mesh(new T3.PlaneGeometry(W * 4, H * 4).rotateX(-Math.PI / 2), new T3.MeshStandardMaterial({ color: snow ? 0xdfe4e8 : 0x8aa66c, roughness: 1 })); skirt.position.y = -0.4; g.add(skirt);
 
@@ -143,7 +143,7 @@ function buildCity3D(force) {
     if (q.n) { const m = new T3.Mesh(q.geo(), new T3.MeshStandardMaterial({ color: wcol, roughness: 0.25, metalness: 0.1, side: T3.DoubleSide })); m.receiveShadow = true; g.add(m); } }
 
   // 道路・線路（真ん中の四角＋となりへの腕）
-  const steelQ = new Quads(), roadQ = new Quads(), aveQ = new Quads(), lineQ = new Quads(), railQ = new Quads(), deckQ = new Quads(), decoQ = [new Quads(), new Quads(), new Quads()];
+  const tieQ = new Quads(), steelQ = new Quads(), roadQ = new Quads(), aveQ = new Quads(), lineQ = new Quads(), railQ = new Quads(), deckQ = new Quads(), decoQ = [new Quads(), new Quads(), new Quads()];
   const lift = i => T.water[i] ? Math.max(tileTop(i), 0) + 0.22 - tileTop(i) : 0.03; /* 橋は水面より上 */
   for (let i = 0; i < N; i++) {
     const x = i % W, y = (i / W) | 0;
@@ -153,13 +153,13 @@ function buildCity3D(force) {
       if (T.water[i]) deckQ.arm(x, y, 0, 0, w + 0.06, lift(i) - 0.03);
       if (S.deco && S.deco[i] === 3) decoQ[0].arm(x, y, 0, 0, 0.42, lift(i) + 0.16); }
     if (S.rail[i]) { const ds = [[0, 0], ...DIRS.filter(([dx, dy]) => { const j = (y + dy) * W + x + dx; return x + dx >= 0 && y + dy >= 0 && x + dx < W && y + dy < H && (S.rail[j] || (D.facAt[j] >= 0 && S.facs[D.facAt[j]] && S.facs[D.facAt[j]].t === 'station')); })];
-      for (const [dx, dy] of ds) { railQ.arm(x, y, dx, dy, 0.075, lift(i) + 0.01); if (dx || dy) for (const o of [-0.018, 0.018]) steelQ.armO(x, y, dx, dy, 0.006, lift(i) + 0.016, o); } }
+      for (const [dx, dy] of ds) { railQ.arm(x, y, dx, dy, 0.1, lift(i) + 0.01); if (dx || dy) { for (const o of [-0.018, 0.018]) steelQ.armO(x, y, dx, dy, 0.006, lift(i) + 0.016, o); /* 枕木 */ for (let k = 1; k <= 6; k++) { const t = k / 12, cx = x + 0.5 + dx * t, cz = y + 0.5 + dy * t, hw = 0.032, hd = 0.006; if (dx) tieQ.rect(cx - hd, cz - hw, cx + hd, cz + hw, lift(i) + 0.013); else tieQ.rect(cx - hw, cz - hd, cx + hw, cz + hd, lift(i) + 0.013); } } } }
     if (S.deco && (S.deco[i] === 4 || S.deco[i] === 5)) decoQ[1].rect(x + 0.08, y + 0.08, x + 0.92, y + 0.92, tileTop(i) + 0.02);
     if (S.deco && S.deco[i] === 6) decoQ[2].rect(x + 0.12, y + 0.12, x + 0.88, y + 0.88, tileTop(i) + 0.025);
   }
   const flat = (q, color, rough = 0.95, sh = true, em = 0) => { if (!q.n) return; const m = new T3.Mesh(q.geo(), new T3.MeshStandardMaterial({ color, emissive: em, roughness: rough, side: T3.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.receiveShadow = sh; g.add(m); return m; };
-  flat(roadQ, night ? 0x3a3f48 : 0x6d7178, 0.95, true, night ? 0x2a2214 : 0); flat(aveQ, night ? 0x40444c : 0x5d6168, 0.95, true, night ? 0x3a2e18 : 0); /* 夜は街灯で道がほんのり明るい */ flat(lineQ, 0xf2d56b); flat(railQ, 0x8a8178); flat(steelQ, 0xc8ccd0, 0.4); flat(deckQ, 0x9a9890);
-  flat(decoQ[0], aut ? 0xd08a50 : 0xd65a5a, 0.7); flat(decoQ[1], 0xcdbfa2); flat(decoQ[2], se === 'winter' ? 0xd9d2c6 : 0xe07aa0);
+  flat(roadQ, night ? 0x3a3f48 : 0x6d7178, 0.95, true, night ? 0x2a2214 : 0); flat(aveQ, night ? 0x40444c : 0x5d6168, 0.95, true, night ? 0x3a2e18 : 0); /* 夜は街灯で道がほんのり明るい */ flat(lineQ, 0xf2d56b); flat(railQ, 0x6f655c); flat(tieQ, 0x4a3a2c); flat(steelQ, 0xc8ccd0, 0.4); flat(deckQ, 0x9a9890);
+  flat(decoQ[0], aut ? 0xd08a50 : 0xd65a5a, 0.7); flat(decoQ[1], 0xbfae8c); flat(decoQ[2], se === 'winter' ? 0xd9d2c6 : 0xe07aa0);
 
   // 建物
   const boxes = [], roofs = [], put = (x, z, w, d, h, color, rot = 0, base) => { const y = base ?? hAt(x, z); boxes.push([x, y, z, w, d, h, color, rot]); return y + h; };
@@ -199,6 +199,16 @@ function buildCity3D(force) {
     roofs.forEach(([x, y, z, w, d, h, color, rot], k) => { e.set(0, rot, 0); q.setFromEuler(e); m4.compose(new T3.Vector3(x - W / 2, y, z - H / 2), q, new T3.Vector3(w, h, d)); im.setMatrixAt(k, m4); im.setColorAt(k, c.set(snow ? 0xf2f4f6 : color)); });
     im.castShadow = im.receiveShadow = true; g.add(im); }
 
+  // 景観：花壇の花・広場の噴水
+  { const fl = [], ft = [], fc = se === 'winter' ? [0xd9d2c6] : [0xe8507a, 0xf2c23a, 0xffffff, 0xb46ad8, 0xff8a4a];
+    for (let i = 0; i < N; i++) { if (!S.deco || S.deco[i] !== 6) continue; const x = i % W, y = (i / W) | 0; for (let k = 0; k < (C3.phone ? 10 : 22); k++) fl.push([x + 0.14 + rnd() * 0.72, y + 0.14 + rnd() * 0.72, fc[Math.floor(rnd() * fc.length)]]); }
+    if (typeof decoGroups === 'function') decoGroups();
+    if (R.decoG && R.decoG.fount) for (const i of R.decoG.fount) ft.push([i % W + 0.5, ((i / W) | 0) + 0.5]);
+    if (fl.length) { const im = new T3.InstancedMesh(new T3.IcosahedronGeometry(0.022, 0), new T3.MeshStandardMaterial({ roughness: 0.8 }), fl.length), m4 = new T3.Matrix4(), c = new T3.Color(), v = new T3.Vector3(), q = new T3.Quaternion(), one = new T3.Vector3(1, 1, 1);
+      fl.forEach(([x, z, col], k) => { m4.compose(v.set(x - W / 2, hAt(x, z) + 0.04, z - H / 2), q, one); im.setMatrixAt(k, m4); im.setColorAt(k, c.set(col)); }); g.add(im); }
+    for (const [x, z] of ft) { const b = hAt(x, z) + 0.02; const basin = new T3.Mesh(new T3.CylinderGeometry(0.2, 0.22, 0.05, 20), new T3.MeshStandardMaterial({ color: 0xd8d2c4, roughness: 0.8 })); basin.position.set(x - W / 2, b + 0.025, z - H / 2); g.add(basin);
+      const w = new T3.Mesh(new T3.CylinderGeometry(0.17, 0.17, 0.01, 20), new T3.MeshStandardMaterial({ color: 0x6fb7e0, roughness: 0.15, metalness: 0.2 })); w.position.set(x - W / 2, b + 0.052, z - H / 2); g.add(w);
+      const jet = new T3.Mesh(new T3.ConeGeometry(0.03, 0.16, 10), new T3.MeshStandardMaterial({ color: 0xe8f6ff, transparent: true, opacity: 0.8 })); jet.position.set(x - W / 2, b + 0.13, z - H / 2); g.add(jet); } }
   // 木：森・公園・並木
   for (let i = 0; i < N; i++) { const x = i % W, y = (i / W) | 0;
     if (T.forest[i] && !S.cleared[i] && !S.zone[i] && !S.road[i] && !S.rail[i] && !T.water[i] && D.facAt[i] < 0) { const n = C3.phone ? 2 : 3; for (let k = 0; k < n; k++) trees.push([x + 0.15 + rnd() * 0.7, y + 0.15 + rnd() * 0.7, 0.9 + rnd() * 0.7, 0]); }
@@ -271,17 +281,19 @@ class Quads {
 function bind3D(cv) {
   const pts = new Map(); let mode = null, lx = 0, ly = 0, ld = 0, la = 0;
   cv.addEventListener('contextmenu', e => e.preventDefault());
-  cv.addEventListener('pointerdown', e => { if (C3.mode === 'ride') { C3.ride.view = (C3.ride.view + 1) % 3; return; } cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); C3.auto = false; updAuto();
+  cv.addEventListener('pointerdown', e => { if (C3.mode === 'ride') { C3.ride.view = (C3.ride.view + 1) % 3; return; } try { cv.setPointerCapture(e.pointerId); } catch (er) { } pts.set(e.pointerId, [e.clientX, e.clientY]); C3.auto = false; updAuto();
     mode = pts.size >= 2 ? 'two' : e.button === 2 || e.shiftKey || e.ctrlKey ? 'rot' : 'pan'; lx = e.clientX; ly = e.clientY;
     if (pts.size >= 2) { const [a, b] = [...pts.values()]; ld = Math.hypot(a[0] - b[0], a[1] - b[1]); la = Math.atan2(b[1] - a[1], b[0] - a[0]); lx = (a[0] + b[0]) / 2; ly = (a[1] + b[1]) / 2; } });
   cv.addEventListener('pointermove', e => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
     if (mode === 'two' && pts.size >= 2) { const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]), an = Math.atan2(b[1] - a[1], b[0] - a[0]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
-      C3.dist = clamp(C3.dist * ld / Math.max(1, d), 4, 140); C3.yaw -= an - la; C3.pitch = clamp(C3.pitch + (my - ly) * 0.005, 0.12, 1.45); ld = d; la = an; lx = mx; ly = my; return; }
+      C3.dist = clamp(C3.dist * ld / Math.max(1, d), 4, 140); let da = an - la; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI; C3.yaw -= da; C3.pitch = clamp(C3.pitch + (my - ly) * 0.005, 0.12, 1.45); ld = d; la = an; lx = mx; ly = my; return; }
     const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY;
+    if (mode === 'after2' || mode === 'two') return;
     if (C3.mode === 'walk') { C3.wh -= dx * 0.005; C3.wp = clamp(C3.wp - dy * 0.004, -0.6, 0.8); return; }
     if (mode === 'rot') { C3.yaw -= dx * 0.006; C3.pitch = clamp(C3.pitch + dy * 0.005, 0.12, 1.45); }
     else if (mode === 'pan') { const s = C3.dist * 0.0022, cs = Math.cos(C3.yaw), sn = Math.sin(C3.yaw); C3.tx = clamp(C3.tx - (dx * cs + dy * sn / Math.max(0.35, Math.sin(C3.pitch))) * s, -W / 2, W / 2); C3.tz = clamp(C3.tz - (-dx * sn + dy * cs / Math.max(0.35, Math.sin(C3.pitch))) * s, -H / 2, H / 2); } });
-  const up = e => { pts.delete(e.pointerId); if (pts.size < 2 && mode === 'two') mode = pts.size ? 'pan' : null; if (!pts.size) mode = null; };
+  /* 2本指の操作のあと、残った指で急に動かないよう、全部の指を離すまで何もしない */
+  const up = e => { pts.delete(e.pointerId); if (mode === 'two' || mode === 'after2') mode = pts.size ? 'after2' : null; if (!pts.size) mode = null; if (pts.size) { const r = [...pts.values()][0]; lx = r[0]; ly = r[1]; } };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('wheel', e => { e.preventDefault(); if (C3.mode !== 'orbit') return; C3.dist = clamp(C3.dist * Math.exp(e.deltaY * 0.0012), 4, 140); }, { passive: false });
   addEventListener('keydown', e => { if (!C3.on || e.target.closest && e.target.closest('input,textarea,select')) return; const k = e.key;
@@ -358,7 +370,7 @@ function walkStep3(dt) {
   const h = C3.hold, sp = 0.32, turn = 1.6; if (h.l) C3.wh += turn * dt; if (h.r) C3.wh -= turn * dt;
   const mv = (h.f ? 1 : 0) - (h.b ? 1 : 0); if (mv) { const nx = C3.wx + Math.cos(C3.wh) * sp * mv * dt, nz = C3.wz - Math.sin(C3.wh) * sp * mv * dt;
     if (walkable3(nx, nz)) { C3.wx = nx; C3.wz = nz; } else if (walkable3(nx, C3.wz)) C3.wx = nx; else if (walkable3(C3.wx, nz)) C3.wz = nz; }
-  const i = Math.floor(C3.wz) * W + Math.floor(C3.wx), base = T.water[i] ? Math.max(hAt(C3.wx, C3.wz), 0) + 0.22 + 0.03 : hAt(C3.wx, C3.wz);
+  const i = Math.floor(C3.wz) * W + Math.floor(C3.wx), base = (T.water[i] ? Math.max(hAt(C3.wx, C3.wz), 0) + 0.22 : hAt(C3.wx, C3.wz)) + 0.032; /* 道路の面（地面+3cm）より上に目を置く */
   const cam = C3.cam; cam.position.set(C3.wx - W / 2, base + EYE3, C3.wz - H / 2);
   cam.lookAt(cam.position.x + Math.cos(C3.wh), cam.position.y + Math.tan(C3.wp), cam.position.z - Math.sin(C3.wh));
   if (!C3.infoT || performance.now() - C3.infoT > 400) { C3.infoT = performance.now(); q3('#c3info').textContent = (typeof addressOf === 'function' ? '📍 ' + addressOf(i) : '') || ''; }
@@ -381,7 +393,7 @@ function draw3DLabels() {
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
   for (const L of ls) {
     v.set(L.x - W / 2 + 0.5, hAt(L.x + 0.5, L.y + 0.5) + (L.h || 0.35), L.y - H / 2 + 0.5); const dist = v.distanceTo(cam.position); v.project(cam);
-    if (v.z > 1 || v.x < -1.1 || v.x > 1.1 || v.y < -1.1 || v.y > 1.1) continue; if (L.t === 'fac' && dist > 30) continue; if (L.t === 'area' && dist > 95) continue;
+    if (v.z > 1 || v.x < -1.1 || v.x > 1.1 || v.y < -1.1 || v.y > 1.1) continue; if (L.t === 'fac' && dist > 30) continue; if (L.t === 'sta' && dist > 70) continue; if (L.t === 'area' && dist > 95) continue;
     const sx = (v.x + 1) / 2 * w, sy = (1 - v.y) / 2 * h, fs = L.t === 'area' ? 15 : L.t === 'sta' ? 13 : 12, tw = L.text.length * fs + 14, bh = fs + 10;
     const box = [sx - tw / 2, sy - bh / 2, sx + tw / 2, sy + bh / 2]; if (boxes.some(b => !(box[2] < b[0] || box[0] > b[2] || box[3] < b[1] || box[1] > b[3]))) continue; boxes.push(box);
     g.font = `700 ${fs}px "BIZ UDPGothic",sans-serif`;

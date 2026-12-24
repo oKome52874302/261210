@@ -305,10 +305,10 @@ function avgCovOverPop(s) { let a = 0, p = 0; for (let i = 0; i < N; i++) { cons
 
 /* ---------- 成長（付け値地代・ウェーバー・チューネン） ---------- */
 function targetLevel(z, i) {
-  const lv = D.lv[i];
+  const lv = S.mode === 'free' ? Math.min(1, D.lv[i] + 0.18) : D.lv[i]; /* 自由につくる：地価が低くても育ちやすい */
   if (z === 1) return 1 + (lv > 0.42 ? 1 : 0) + (lv > 0.7 ? 1 : 0);
   if (z === 2) return lv < 0.35 ? 1 : lv < 0.62 ? 2 : 3;
-  if (z === 3) return D.popNear[i] < 0.8 ? 0 : 1 + (lv > 0.55 ? 1 : 0) + (lv > 0.85 ? 1 : 0);
+  if (z === 3) return D.popNear[i] < (S.mode === 'free' ? 0.35 : 0.8) ? 0 : 1 + (lv > 0.55 ? 1 : 0) + (lv > 0.85 ? 1 : 0);
   if (z === 4) return lv < 0.45 ? 0 : lv < 0.68 ? 1 : lv < 0.92 ? 2 : 3;
   if (z === 5) { const d0 = D.distOut0[i], sc = 1 - Math.min(1, (d0 + 0.35 * Math.max(0, D.distOut[i] - d0)) / 160); let t = sc > 0.05 ? 1 + (sc > 0.55 ? 1 : 0) + (sc > 0.8 ? 1 : 0) : 0; if (lv > 0.9) t = Math.min(t, 1); return t; }
   if (z === 6) {
@@ -695,7 +695,7 @@ function routePath(tool, x0, y0, x1, y1) {
   const m = 14, bx0 = Math.max(0, Math.min(x0, x1) - m), by0 = Math.max(0, Math.min(y0, y1) - m), bx1 = Math.min(W - 1, Math.max(x0, x1) + m), by1 = Math.min(H - 1, Math.max(y0, y1) + m);
   const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1, n = bw * bh * 4;
   const dist = new Float64Array(n).fill(Infinity), par = new Int32Array(n).fill(-1), tc = new Float64Array(bw * bh).fill(-2);
-  const tcost = (x, y) => { const k = (y - by0) * bw + (x - bx0); if (tc[k] === -2) { const c = pathTileCost(tool, y * W + x); tc[k] = c === null ? -1 : c + 60; } return tc[k]; };
+  const tcost = (x, y) => { const k = (y - by0) * bw + (x - bx0); if (tc[k] === -2) { const c = pathTileCost(tool, y * W + x); tc[k] = c === null ? -1 : c + 60 + (tool === 'rail' && S.road[y * W + x] ? 9000 : 0) + (tool !== 'rail' && S.rail[y * W + x] ? 4000 : 0); } /* 線路は道路の上を走らない（踏切は最小限） */ return tc[k]; };
   const hk = [], hv = [];
   const push = (k, v) => { hk.push(k); hv.push(v); let c = hk.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (hk[p] <= hk[c]) break; [hk[p], hk[c]] = [hk[c], hk[p]]; [hv[p], hv[c]] = [hv[c], hv[p]]; c = p; } };
   const pop = () => { const k = hk[0], v = hv[0], lk = hk.pop(), lv = hv.pop(); if (hk.length) { hk[0] = lk; hv[0] = lv; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let mm = c; if (l < hk.length && hk[l] < hk[mm]) mm = l; if (r < hk.length && hk[r] < hk[mm]) mm = r; if (mm === c) break; [hk[mm], hk[c]] = [hk[c], hk[mm]]; [hv[mm], hv[c]] = [hv[c], hv[mm]]; c = mm; } } return [k, v]; };

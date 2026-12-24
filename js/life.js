@@ -72,7 +72,7 @@ function lifeTick() {
     if (k === 'shotengai' && !(S.deco && S.deco.some(v => v === 3))) continue; if (k === 'aki' && S.deco && S.deco.some(v => v === 3)) continue;
     if (k === 'illumi' && D.tot.pop < 1500) continue; if (D.tot.pop < 300) continue;
     const i = festSpot(k); if (i < 0) continue; S.festN = S.festN || {}; S.festN[k] = (S.festN[k] || 0) + 1;
-    const name = `${k === 'shotengai' ? decoGroups()[0].name : S.name.replace(/(町|村|市)$/, '')}${F.n}`;
+    const name = k === 'shotengai' ? decoGroups()[0].name.replace(/商店街$/, '') + '商店街まつり' : `${S.name.replace(/(町|村|市)$/, '')}${F.n}`; /* 「〜商店街商店街まつり」にならないように */
     S.fest = { k, i, name, ic: F.ic, n: S.festN[k], until: S.month + 1 };
     happen(`${S.festN[k] === 1 ? '第1回' : `第${S.festN[k]}回`} ${name}が開かれています！`, i, F.ic); if (S.festN[k] === 1) chron(`第1回 ${name}`); break; }
   /* 引っ越し：今月できた家から */
