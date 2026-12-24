@@ -341,6 +341,7 @@ function computeLinesNet() {
   }
   /* 同じ名前の路線ができたら、2本目以降に番号をつける */
   const used = new Map(); for (const L of lines) { const n = used.get(L.name) || 0; used.set(L.name, n + 1); if (n && !(S.names && S.names['L' + L.id])) L.name = L.name.replace(/線$/, '') + ['', '第二', '第三', '第四'][n] + '線'; }
+  for (const L of lines) if (S.lcol && S.lcol[L.id]) L.color = S.lcol[L.id]; /* 自分で選んだ路線の色 */
   for (const f of S.facs) if (f.t === 'station') f.riders = D.stLines[f.id] ? stationRiders(f) : 0;
   for (const L of lines) { for (const f of L.stations) L.riders += f.riders / D.stLines[f.id].length; L.riders = Math.round(L.riders); }
   D.lines = lines;
@@ -356,5 +357,5 @@ function stationSignData(f) {
   const s = D.stLine && D.stLine[f.id]; const nm = facName(f).replace(/駅$/, ''), y = nameOf('y' + f.id, yomi(nm));
   if (!s) return { nm, y, ro: S.names && S.names['y' + f.id] ? romaji(y) : romajiName(nm), prev: '', next: '', no: '', color: '#666', line: '' };
   const L = s.line, st = L.stations, pn = st[s.idx - 1], nx = st[s.idx + 1], short = g => facName(g).replace(/駅$/, '');
-  return { nm, y, ro: S.names && S.names['y' + f.id] ? romaji(y) : romajiName(nm), prev: pn ? short(pn) : L.from ? L.from.name + '方面' : '', next: nx ? short(nx) : L.to ? L.to.name + '方面' : '', no: L.code + String(s.idx + 1).padStart(2, '0'), color: L.color, line: L.name };
+  return { nm, y, ro: S.names && S.names['y' + f.id] ? romaji(y) : romajiName(nm), prev: pn ? short(pn) : L.from ? L.from.name + '方面' : '', next: nx ? short(nx) : L.to ? L.to.name + '方面' : '', no: (D.stLines && D.stLines[f.id] && D.stLines[f.id].length > 1 ? D.stLines[f.id] : [L]).map(M => M.code + String(M.stations.indexOf(f) + 1).padStart(2, '0')).join('/'), color: L.color, line: L.name };
 }

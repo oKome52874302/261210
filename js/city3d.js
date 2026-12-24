@@ -143,7 +143,8 @@ function buildCity3D(force) {
     if (q.n) { const m = new T3.Mesh(q.geo(), new T3.MeshStandardMaterial({ color: wcol, roughness: 0.25, metalness: 0.1, side: T3.DoubleSide })); m.receiveShadow = true; g.add(m); } }
 
   // 道路・線路（真ん中の四角＋となりへの腕）
-  const tieQ = new Quads(), steelQ = new Quads(), roadQ = new Quads(), aveQ = new Quads(), lineQ = new Quads(), railQ = new Quads(), deckQ = new Quads(), decoQ = [new Quads(), new Quads(), new Quads()];
+  const piers = [], tieQ = new Quads(), steelQ = new Quads(), roadQ = new Quads(), aveQ = new Quads(), lineQ = new Quads(), railQ = new Quads(), deckQ = new Quads(), decoQ = [new Quads(), new Quads(), new Quads()];
+  const ELV3 = 0.14; /* 高架の高さ（14m） */
   const lift = i => T.water[i] ? Math.max(tileTop(i), 0) + 0.22 - tileTop(i) : 0.03; /* 橋は水面より上 */
   for (let i = 0; i < N; i++) {
     const x = i % W, y = (i / W) | 0;
@@ -152,13 +153,14 @@ function buildCity3D(force) {
       for (const [dx, dy] of DIRS) { const j = (y + dy) * W + x + dx; if (x + dx < 0 || y + dy < 0 || x + dx >= W || y + dy >= H) continue; if (S.road[j]) { Q.arm(x, y, dx, dy, w, lift(i)); if (av && S.road[j] === 2) lineQ.arm(x, y, dx, dy, 0.025, lift(i) + 0.004); } }
       if (T.water[i]) deckQ.arm(x, y, 0, 0, w + 0.06, lift(i) - 0.03);
       if (S.deco && S.deco[i] === 3) decoQ[0].arm(x, y, 0, 0, 0.42, lift(i) + 0.16); }
-    if (S.rail[i]) { const ds = [[0, 0], ...DIRS.filter(([dx, dy]) => { const j = (y + dy) * W + x + dx; return x + dx >= 0 && y + dy >= 0 && x + dx < W && y + dy < H && (S.rail[j] || (D.facAt[j] >= 0 && S.facs[D.facAt[j]] && S.facs[D.facAt[j]].t === 'station')); })];
-      for (const [dx, dy] of ds) { railQ.arm(x, y, dx, dy, 0.1, lift(i) + 0.01); if (dx || dy) { for (const o of [-0.018, 0.018]) steelQ.armO(x, y, dx, dy, 0.006, lift(i) + 0.016, o); /* 枕木 */ for (let k = 1; k <= 6; k++) { const t = k / 12, cx = x + 0.5 + dx * t, cz = y + 0.5 + dy * t, hw = 0.032, hd = 0.006; if (dx) tieQ.rect(cx - hd, cz - hw, cx + hd, cz + hw, lift(i) + 0.013); else tieQ.rect(cx - hw, cz - hd, cx + hw, cz + hd, lift(i) + 0.013); } } } }
+    if (S.rail[i]) { const rl = lift(i) + (S.rail[i] === 2 && !T.water[i] ? ELV3 : 0); if (S.rail[i] === 2 && !T.water[i] && (x + y) % 2 === 0) piers.push([x + 0.5, y + 0.5, tileTop(i), rl]); const ds = [[0, 0], ...DIRS.filter(([dx, dy]) => { const j = (y + dy) * W + x + dx; return x + dx >= 0 && y + dy >= 0 && x + dx < W && y + dy < H && (S.rail[j] || (D.facAt[j] >= 0 && S.facs[D.facAt[j]] && S.facs[D.facAt[j]].t === 'station')); })];
+      for (const [dx, dy] of ds) { railQ.arm(x, y, dx, dy, 0.1, rl + 0.01); if (dx || dy) { for (const o of [-0.018, 0.018]) steelQ.armO(x, y, dx, dy, 0.006, rl + 0.016, o); /* 枕木 */ for (let k = 1; k <= 6; k++) { const t = k / 12, cx = x + 0.5 + dx * t, cz = y + 0.5 + dy * t, hw = 0.032, hd = 0.006; if (dx) tieQ.rect(cx - hd, cz - hw, cx + hd, cz + hw, rl + 0.013); else tieQ.rect(cx - hw, cz - hd, cx + hw, cz + hd, rl + 0.013); } } } }
     if (S.deco && (S.deco[i] === 4 || S.deco[i] === 5)) decoQ[1].rect(x + 0.08, y + 0.08, x + 0.92, y + 0.92, tileTop(i) + 0.02);
     if (S.deco && S.deco[i] === 6) decoQ[2].rect(x + 0.12, y + 0.12, x + 0.88, y + 0.88, tileTop(i) + 0.025);
   }
   const flat = (q, color, rough = 0.95, sh = true, em = 0) => { if (!q.n) return; const m = new T3.Mesh(q.geo(), new T3.MeshStandardMaterial({ color, emissive: em, roughness: rough, side: T3.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.receiveShadow = sh; g.add(m); return m; };
-  flat(roadQ, night ? 0x3a3f48 : 0x6d7178, 0.95, true, night ? 0x2a2214 : 0); flat(aveQ, night ? 0x40444c : 0x5d6168, 0.95, true, night ? 0x3a2e18 : 0); /* 夜は街灯で道がほんのり明るい */ flat(lineQ, 0xf2d56b); flat(railQ, 0x6f655c); flat(tieQ, 0x4a3a2c); flat(steelQ, 0xc8ccd0, 0.4); flat(deckQ, 0x9a9890);
+  flat(roadQ, night ? 0x3a3f48 : 0x6d7178, 0.95, true, night ? 0x2a2214 : 0); flat(aveQ, night ? 0x40444c : 0x5d6168, 0.95, true, night ? 0x3a2e18 : 0); /* 夜は街灯で道がほんのり明るい */ flat(lineQ, 0xf2d56b); flat(railQ, 0x6f655c); flat(tieQ, 0x4a3a2c); if (piers.length) { const im = new T3.InstancedMesh(new T3.BoxGeometry(0.07, 1, 0.07), new T3.MeshStandardMaterial({ color: 0xbfbab0, roughness: 0.9 }), piers.length), m4 = new T3.Matrix4(), q = new T3.Quaternion(), v = new T3.Vector3(), sc = new T3.Vector3();
+    piers.forEach(([x, z, b, top], k) => { const hh = Math.max(0.02, top - 0.02); m4.compose(v.set(x - W / 2, b + hh / 2, z - H / 2), q, sc.set(1, hh, 1)); im.setMatrixAt(k, m4); }); im.castShadow = true; g.add(im); } /* 高架の橋脚 */ flat(steelQ, 0xc8ccd0, 0.4); flat(deckQ, 0x9a9890);
   flat(decoQ[0], aut ? 0xd08a50 : 0xd65a5a, 0.7); flat(decoQ[1], 0xbfae8c); flat(decoQ[2], se === 'winter' ? 0xd9d2c6 : 0xe07aa0);
 
   // 建物
@@ -186,7 +188,10 @@ function buildCity3D(force) {
   for (const f of S.facs) { const d = FDEF[f.t], cx = f.x + d.w / 2, cz = f.y + d.h / 2;
     if (f.t === 'park' || f.t === 'bigpark') { for (let k = 0; k < d.w * d.h * 4; k++) trees.push([f.x + 0.15 + rnd() * (d.w - 0.3), f.y + 0.15 + rnd() * (d.h - 0.3), 0.8 + rnd() * 0.5, 0]); continue; }
     if (f.t === 'stadium') { const b = hAt(cx, cz); put(cx, cz, d.w * 0.86, d.h * 0.86, 0.3, 0xdfe3e6, 0, b); put(cx, cz, d.w * 0.6, d.h * 0.6, 0.02, snow ? 0xf0f0f0 : 0x5aa64a, 0, b + 0.3); continue; }
-    if (f.t === 'station') { const b = hAt(cx, cz); put(cx, cz, 0.9, 0.9, 0.12, 0xe8e4dc, 0, b); roofs.push([cx, b + 0.12, cz, 0.95, 0.95, 0.05, 0x3a4f6a, 0]); continue; }
+    if (f.t === 'port') { const b = hAt(cx, cz); put(cx, cz, d.w * 0.9, d.h * 0.9, 0.03, 0xc9c4b8, 0, b); /* 港：岸壁・コンテナ・クレーン */
+      const cc = [0xc8452c, 0x2f6db0, 0x3d8a4a, 0xd9a020, 0x8a8f96]; for (let k = 0; k < 14; k++) put(f.x + 0.4 + (k % 5) * 0.5, f.y + 0.5 + ((k / 5) | 0) * 0.35, 0.4, 0.16, 0.13 * (1 + (k % 2)), cc[k % cc.length], 0, b + 0.03);
+      for (let k = 0; k < 2; k++) { const qx = f.x + 0.8 + k * 1.4, qz = f.y + d.h - 0.35; put(qx - 0.12, qz, 0.05, 0.05, 0.9, 0xd2412e, 0, b); put(qx + 0.12, qz, 0.05, 0.05, 0.9, 0xd2412e, 0, b); put(qx, qz + 0.3, 0.06, 1.2, 0.06, 0xd2412e, 0, b + 0.88); } continue; }
+    if (f.t === 'station') { const b = hAt(cx, cz) + (S.rail[f.y * W + f.x] === 2 ? 0.14 : 0); /* 高架駅 */ put(cx, cz, 0.9, 0.9, 0.12, 0xe8e4dc, 0, b); roofs.push([cx, b + 0.12, cz, 0.95, 0.95, 0.05, 0x3a4f6a, 0]); continue; }
     const top = put(cx, cz, d.w * 0.78, d.h * 0.78, FH[f.t] || 0.12, FCOL[f.t] || 0xdedad2);
     if (f.t === 'thermal') { put(cx + 0.8, cz - 0.6, 0.18, 0.18, 1.6, 0xd8d0c8); }
     if (f.t === 'cityhall') put(cx, cz, 0.5, 0.5, 0.18, 0xd9d0b8, 0, top);
@@ -307,6 +312,22 @@ function pan3(dx, dy) { const s = C3.dist * 0.05, cs = Math.cos(C3.yaw), sn = Ma
 function updAuto() { const b = q3('#c3auto'); if (b) b.setAttribute('aria-pressed', C3.auto ? 'true' : 'false'); }
 
 /* ---------- 毎フレーム ---------- */
+/* 花火大会の夜：会場の上空に花火を打ち上げる */
+function fireworks3(now) {
+  const f = S.fest, on = f && f.k === 'hanabi' && f.i >= 0 && R.night && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!on) { if (C3.fw) C3.fw.visible = false; return; }
+  const NB = 4, NP = 70;
+  if (!C3.fw) { const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NB * NP * 3), 3)); geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(NB * NP * 3), 3));
+    C3.fw = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.09, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); C3.fw.frustumCulled = false; C3.scene.add(C3.fw); }
+  C3.fw.visible = true; const pos = C3.fw.geometry.attributes.position.array, col = C3.fw.geometry.attributes.color.array, t = now / 1000;
+  const fx = f.i % W + 0.5, fz = ((f.i / W) | 0) + 0.5, base = Math.max(0, hAt(fx, fz)), PAL = [[1, 0.45, 0.3], [1, 0.85, 0.3], [0.5, 0.8, 1], [0.9, 0.5, 1], [0.5, 1, 0.6]];
+  for (let b = 0; b < NB; b++) { const cyc = t * 0.45 + b / NB, n = Math.floor(cyc), ph = cyc - n, r = (k => (Math.sin(k * 12.9898 + b * 78.233) * 43758.5453) % 1)(n), rr = Math.abs(r);
+    const cx = fx + (rr - 0.5) * 6, cz = fz + (Math.abs((rr * 7.3) % 1) - 0.5) * 4, cy = base + 1.6 + rr * 1.2, c = PAL[Math.floor(rr * 5) % 5], rad = 0.15 + ph * 1.3, fade = ph < 0.08 ? ph / 0.08 : Math.max(0, 1 - (ph - 0.08) / 0.85);
+    for (let k = 0; k < NP; k++) { const a = k * 2.39996, z = 1 - 2 * (k + 0.5) / NP, rs = Math.sqrt(1 - z * z), o = (b * NP + k) * 3;
+      pos[o] = cx + Math.cos(a) * rs * rad - W / 2; pos[o + 1] = cy + z * rad - ph * ph * 0.5; pos[o + 2] = cz + Math.sin(a) * rs * rad - H / 2;
+      col[o] = c[0] * fade; col[o + 1] = c[1] * fade; col[o + 2] = c[2] * fade; } }
+  C3.fw.geometry.attributes.position.needsUpdate = true; C3.fw.geometry.attributes.color.needsUpdate = true;
+}
 function loop3D() {
   if (!C3.on) return; C3.raf = requestAnimationFrame(loop3D);
   const now = performance.now(), dt = Math.min(0.1, (now - (C3.last || now)) / 1000); C3.last = now;
@@ -314,6 +335,7 @@ function loop3D() {
   if (C3.auto) C3.yaw += dt * 0.12;
   const cam = C3.cam; let th = hAt(C3.tx + W / 2, C3.tz + H / 2);
   if (C3.mode === 'walk') walkStep3(dt);
+  fireworks3(now);
   if (C3.mode === 'ride' && !rideCam3()) setMode3('orbit');
   if (C3.mode === 'orbit') { // カメラ：注視点のまわりを回る（地面より下に入らない）
     const cp = Math.cos(C3.pitch), sp = Math.sin(C3.pitch);
@@ -329,7 +351,7 @@ function loop3D() {
   if (C3.trains) { const { im, lines } = C3.trains, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), s = new THREE.Vector3(0.62, 0.13, 0.17); let k = 0;
     for (const L of lines) for (let t = 0; t < trainCount(L); t++) { const st = trainState(L, t);
       for (let j = 0; j < 3; j++) { const p = st.p - st.dir * j * 0.7, [x0, y0] = pathXY(L.path, p - 0.3), [x1, y1] = pathXY(L.path, p + 0.3), fx = (x0 + x1) / 2 / TS, fz = (y0 + y1) / 2 / TS;
-        const i = Math.floor(fz) * W + Math.floor(fx), base = (T.water[i] ? Math.max(hAt(fx, fz), 0) + 0.22 : hAt(fx, fz)) + 0.03;
+        const i = Math.floor(fz) * W + Math.floor(fx), base = (T.water[i] ? Math.max(hAt(fx, fz), 0) + 0.22 : hAt(fx, fz) + (S.rail[i] === 2 ? 0.14 : 0)) + 0.03;
         e.set(0, Math.atan2(-(y1 - y0), x1 - x0), 0); q.setFromEuler(e); m4.compose(v.set(fx - W / 2, base, fz - H / 2), q, s); im.setMatrixAt(k++, m4); } }
     im.instanceMatrix.needsUpdate = true; }
   // 車
@@ -378,7 +400,7 @@ function walkStep3(dt) {
 function rideCam3() {
   const r = C3.ride; if (!r || !r.L || !C3.trains) return false; const L = r.L, st = trainState(L, r.k % trainCount(L));
   const ahead = st.p + st.dir * 0.6, [x0, y0] = pathXY(L.path, st.p), [x1, y1] = pathXY(L.path, ahead), fx = x0 / TS, fz = y0 / TS;
-  const i = Math.floor(fz) * W + Math.floor(fx), base = (T.water[i] ? Math.max(hAt(fx, fz), 0) + 0.22 : hAt(fx, fz)) + 0.03 + 0.05;
+  const i = Math.floor(fz) * W + Math.floor(fx), base = (T.water[i] ? Math.max(hAt(fx, fz), 0) + 0.22 : hAt(fx, fz) + (S.rail[i] === 2 ? 0.14 : 0)) + 0.03 + 0.05;
   let a = Math.atan2(-(y1 - y0), x1 - x0); r.ha = r.ha == null ? a : r.ha + Math.atan2(Math.sin(a - r.ha), Math.cos(a - r.ha)) * 0.08; a = r.ha + [0, Math.PI / 2, -Math.PI / 2][r.view];
   const cam = C3.cam; cam.position.set(fx - W / 2 + Math.cos(r.ha) * 0.3, base, fz - H / 2 - Math.sin(r.ha) * 0.3); cam.lookAt(cam.position.x + Math.cos(a), cam.position.y - (r.view ? 0.02 : 0.045), cam.position.z - Math.sin(a));
   if (!r.infoT || performance.now() - r.infoT > 500) { r.infoT = performance.now(); q3('#c3info').textContent = `🚃 ${L.name}　${st.at ? facName(st.at) + ' に停車中' : st.next ? '次は ' + facName(st.next) : ''}${st.dest ? '　（' + st.dest + ' 行き）' : ''}`; }

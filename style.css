@@ -502,3 +502,24 @@ body.c3walk #c3rotL,body.c3walk #c3rotR,body.c3walk #c3tilt,body.c3walk #c3auto,
   body.free .brand::after{content:attr(data-pop);font-size:11px;color:var(--mute)}
 }
 @media (max-width:600px){ body.free #top .speed button{min-width:30px} body.free #undoBtn,body.free #sideBtn{padding:0 6px} }
+/* スマホ縦（自由につくる）：上のバーの行をなくし、地図の上に小さく重ねる（道具の列だけが1行） */
+@media (max-width:600px) and (orientation:portrait){
+  body.free #app{grid-template-rows:auto minmax(0,1fr)}
+  body.free #tools{grid-row:1}
+  body.free #mapwrap{grid-row:2;grid-column:1}
+  body.free #tools{grid-column:1}
+  body.free #top{grid-row:2;grid-column:1;align-self:start;z-index:6;background:transparent;border:0;padding:6px 8px;gap:6px;pointer-events:none;justify-content:space-between}
+  body.free #top>*{pointer-events:auto}
+  body.free .brand{flex:0 1 auto;background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid var(--line);border-radius:12px;padding:3px 9px;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+  body.free .brand b{font-size:13px}
+  body.free #top .speed,body.free #top>button{box-shadow:0 2px 8px rgba(0,0,0,.15);background:var(--panel)}
+  body.free #top button{min-height:38px}
+  body.free #top .speed button{min-width:32px}
+  body.free #undoBtn{display:none}
+  body.free #guide,body.free #tut{top:54px}
+  body.free #c3info{top:54px}
+}
+.lncol{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}.lncol span{font-size:13px;color:var(--mute);margin-right:4px}.lncol button{width:32px;height:32px;min-height:32px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);padding:0}.lncol button[aria-pressed=true]{box-shadow:0 0 0 3px var(--ink)}
+#elevBtn{position:absolute;right:68px;bottom:56px;font-size:13px;background:var(--panel)}#elevBtn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+@media (max-width:900px) and (orientation:portrait){#elevBtn{top:64px;bottom:auto;right:auto;left:160px}body.free #routeBtn{top:100px}body.free #elevBtn{top:100px}}
+@media (orientation:landscape) and (max-height:500px){#elevBtn{right:60px;bottom:52px}}

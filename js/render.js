@@ -237,7 +237,7 @@ function draw() {
   // 鉄道（地図記号風：線の色＋白の破線。路線ごとに色を変える。橋は黒い縁取り）
   { const rc = railColors(), cols = _railCols, ci = c => { let k = cols.indexOf(c); if (k < 0) { cols.push(c); k = cols.length - 1; } return k; };
     const colOf = i => at ? (rc.get(i) || a.rail) : (R.dark ? '#cfd6d8' : '#1b1b1b');
-    const chs = chainsCached('rail', arrSig(S.rail) + ':' + at + ':' + R.dark + ':' + (D.lines ? D.lines.length : 0) + ':' + rc.size, i => S.rail[i] > 0, i => ci(colOf(i)) * 2 + (T.water[i] ? 1 : 0));
+    const chs = chainsCached('rail', arrSig(S.rail) + ':' + at + ':' + R.dark + ':' + (D.lines ? D.lines.length : 0) + ':' + rc.size, i => S.rail[i] > 0, i => ci(colOf(i)) * 2 + (T.water[i] || S.rail[i] === 2 ? 1 : 0)); /* 橋と高架はふちどり */
     const st = (list, w, col, dash) => { if (!list.length) return; g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash || []); g.beginPath(); for (const ch of list) { const p0 = ch.p; g.moveTo(p0[0][0], p0[0][1]); if (p0.length === 1) g.lineTo(p0[0][0] + 8, p0[0][1]); for (let k = 1; k < p0.length; k++) g.lineTo(p0[k][0], p0[k][1]); for (const e of ch.edge || []) { g.moveTo(e[0], e[1]); g.lineTo(e[2], e[3]); } } g.stroke(); };
     g.lineCap = 'butt'; g.lineJoin = 'round'; st(chs.filter(c => c.c % 2), 8, at ? a.bridge : '#333');
     for (let k = 0; k < cols.length; k++) st(chs.filter(c => (c.c >> 1) === k), WEB() ? 3.2 : at ? 4.2 : 3.6, cols[k]);
@@ -446,7 +446,7 @@ function zoomAt(sx, sy, f) { const c = R.cam, wx = c.x + sx / c.z, wy = c.y + sy
 function centerOn(tx, ty, z) { const c = R.cam; if (z) c.z = z; c.x = tx * TS - R.vw / c.z / 2; c.y = ty * TS - R.vh / c.z / 2; clampCam(); R.dirty = true; }
 
 /* ---------- 道路地図スタイル（空想地図風） ---------- */
-const BUSC = ['#e4007f', '#0a8f3c', '#1e6fd9', '#ef8200', '#7b3fb5', '#009a9a'];
+const BUSC = ['#ff6a00', '#7cb342', '#00a3e0', '#ff4f9a', '#9c6ade', '#c0a000']; /* 鉄道の色と区別する */
 const LOTA = { 1: ['#ebe9e0', '', '#2c3134', ''], 2: ['#d3e4f1', '#93b5d1', '#26394a', '#4f7896'], 3: ['#f8c8a4', '#e0905f', '#5a3a29', '#a8673f'], 4: ['#ddd4ee', '#a895c8', '#3b3450', '#7a6aa0'], 5: ['#e1dfd8', '#aca89d', '#33332f', '#6e6b63'] };
 const LOTW = { 1: ['#eceef1', '#e1e3e7', '#2b3644', '#34404f'], 2: ['#e7ebf0', '#d7dde5', '#2b3748', '#36445a'], 3: ['#fdeadd', '#f5d2b8', '#3b3433', '#4d4140'], 4: ['#ebe8f5', '#d9d3ee', '#2f3145', '#3d3f58'], 5: ['#e8e8ec', '#d6d6dd', '#2d3340', '#3a404e'] };
 function drawLotWeb(g, i, x, y) { // ナビ地図の街区：うすい面＋拡大すると建物の形

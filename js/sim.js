@@ -169,7 +169,7 @@ function recomputeTotals() {
   const t = { pop: 0, popLow: 0, jobs: 0, jc: 0, jo: 0, ji: 0, ja: 0, jp: 0, roads: 0, aves: 0, bridges: 0, rails: 0, crossings: 0, zoned: 0, built: 0, empty: 0, emptyI: 0 };
   let asset = 0;
   for (let i = 0; i < N; i++) {
-    if (S.road[i]) { if (S.road[i] === 2) t.aves++; else t.roads++; if (T.water[i]) t.bridges++; if (S.rail[i]) t.crossings++; }
+    if (S.road[i]) { if (S.road[i] === 2) t.aves++; else t.roads++; if (T.water[i]) t.bridges++; if (S.rail[i] === 1) t.crossings++; }
     if (S.rail[i]) t.rails++;
     const z = S.zone[i]; if (!z) continue; t.zoned++;
     const l = S.lvl[i]; if (l) t.built++; else { t.empty++; if (z === 5) t.emptyI++; }
@@ -226,9 +226,9 @@ function computeFields() {
 function computeTraffic() {
   const prev = D.traffic, next = new Float32Array(N), cong = D.cong;
   const mc = D.mainComp; if (mc < 0) { D.traffic = next; D.avgCommute = 0; return; }
-  const cap = i => (S.road[i] === 2 ? 2200 : 700) * (S.rail[i] ? 0.6 : 1);
+  const cap = i => (S.road[i] === 2 ? 2200 : 700) * (S.rail[i] === 1 ? 0.6 : 1);
   const pass = j => S.road[j] && D.comp[j] === mc;
-  const cost = j => (S.road[j] === 2 ? 0.75 : 1) * (S.rail[j] ? 1.6 : 1) * (1 + 0.15 * Math.pow(prev[j] / cap(j), 4));
+  const cost = j => (S.road[j] === 2 ? 0.75 : 1) * (S.rail[j] === 1 ? 1.6 : 1) * (1 + 0.15 * Math.pow(prev[j] / cap(j), 4));
   const js = []; const seen = new Uint8Array(N);
   for (let i = 0; i < N; i++) { const r = D.accDist[i] <= 3 ? D.accRoad[i] : -1; if (r < 0 || seen[r]) continue; if (tileJobs(i) > 0 || (D.facAt[i] >= 0 && FDEF[S.facs[D.facAt[i]].t].jobs > 0)) { seen[r] = 1; js.push([r, 0]); } }
   const outs = []; for (const nb of S.neighbors) if (nb.conn) outs.push([nb.stub[0], 0]);
@@ -662,6 +662,7 @@ function policyEvents() {
   HOOK.event({ title: `国の政策：${p.n}`, body: `【${p.kind}】${p.d}${until}　国の方針は自治体の都合と関係なく変わります。${p.kind === '補助' ? '期限内に使うと得です。' : '計画を見直しましょう。'}`, tip: p.tip, choices: [{ t: 'わかった' }] });
   chron(`国の${p.kind}「${p.n}」`);
 }
+let RAIL_ELEV = false; /* 線路を高架で引く（道路と立体交差・踏切なし） */
 function pathTileCost(tool, i) {
   if (D.facAt[i] >= 0) return null;
   const wtr = T.water[i];
@@ -674,6 +675,7 @@ function pathTileCost(tool, i) {
   if (wtr) c = { road: 15000, avenue: 30000, rail: 20000 }[tool] * (wtr === 2 ? 1.6 : 1);
   else c = { road: 1000, avenue: 2800, rail: 2000 }[tool] * (1 + T.slopeP[i] / 40) + (T.forest[i] && !S.cleared[i] ? 300 : 0);
   if (tool === 'avenue' && S.road[i] === 1) c -= T.water[i] ? 15000 : 1000;
+  if (tool === 'rail' && RAIL_ELEV && !wtr) c *= 2.5; /* 高架は高い */
   return c + compensation(i);
 }
 // 斜めの線：縦横に1マスずつ進む階段状のマス列（地図では斜めの道として描く）
@@ -695,7 +697,7 @@ function routePath(tool, x0, y0, x1, y1) {
   const m = 14, bx0 = Math.max(0, Math.min(x0, x1) - m), by0 = Math.max(0, Math.min(y0, y1) - m), bx1 = Math.min(W - 1, Math.max(x0, x1) + m), by1 = Math.min(H - 1, Math.max(y0, y1) + m);
   const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1, n = bw * bh * 4;
   const dist = new Float64Array(n).fill(Infinity), par = new Int32Array(n).fill(-1), tc = new Float64Array(bw * bh).fill(-2);
-  const tcost = (x, y) => { const k = (y - by0) * bw + (x - bx0); if (tc[k] === -2) { const c = pathTileCost(tool, y * W + x); tc[k] = c === null ? -1 : c + 60 + (tool === 'rail' && S.road[y * W + x] ? 9000 : 0) + (tool !== 'rail' && S.rail[y * W + x] ? 4000 : 0); } /* 線路は道路の上を走らない（踏切は最小限） */ return tc[k]; };
+  const tcost = (x, y) => { const k = (y - by0) * bw + (x - bx0); if (tc[k] === -2) { const c = pathTileCost(tool, y * W + x); tc[k] = c === null ? -1 : c + 60 + (tool === 'rail' && !RAIL_ELEV && S.road[y * W + x] ? 9000 : 0) + (tool !== 'rail' && S.rail[y * W + x] ? 4000 : 0); } /* 線路は道路の上を走らない（踏切は最小限） */ return tc[k]; };
   const hk = [], hv = [];
   const push = (k, v) => { hk.push(k); hv.push(v); let c = hk.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (hk[p] <= hk[c]) break; [hk[p], hk[c]] = [hk[c], hk[p]]; [hv[p], hv[c]] = [hv[c], hv[p]]; c = p; } };
   const pop = () => { const k = hk[0], v = hv[0], lk = hk.pop(), lv = hv.pop(); if (hk.length) { hk[0] = lk; hv[0] = lv; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let mm = c; if (l < hk.length && hk[l] < hk[mm]) mm = l; if (r < hk.length && hk[r] < hk[mm]) mm = r; if (mm === c) break; [hk[mm], hk[c]] = [hk[c], hk[mm]]; [hv[mm], hv[c]] = [hv[c], hv[mm]]; c = mm; } } return [k, v]; };
@@ -728,7 +730,7 @@ function applyPath(tool, plan) {
     if (S.zone[i]) { S.zone[i] = 0; S.lvl[i] = 0; }
     if (S.deco[i] && DECO[S.deco[i]].on !== 'road') S.deco[i] = 0;
     S.cleared[i] = 1;
-    if (tool === 'road') { if (!S.road[i]) S.road[i] = 1; } else if (tool === 'avenue') S.road[i] = 2; else if (tool === 'rail') S.rail[i] = 1; else if (tool === 'levee') S.levee[i] = 1;
+    if (tool === 'road') { if (!S.road[i]) S.road[i] = 1; } else if (tool === 'avenue') S.road[i] = 2; else if (tool === 'rail') S.rail[i] = RAIL_ELEV ? 2 : (S.rail[i] || 1); else if (tool === 'levee') S.levee[i] = 1;
     if (T.water[i]) water = true; if (T.flood[i] > 0.4) flood = true; }
   D.dirtyNet = true; D.ver++;
   if (tool === 'rail' && typeof addRailLine === 'function') addRailLine(plan.cells.map(([x, y]) => y * W + x));
@@ -811,7 +813,7 @@ function checkFac(type, x, y) {
   for (let yy = y; yy < y + d.h; yy++) for (let xx = x; xx < x + d.w; xx++) { const i = yy * W + xx;
     if (T.water[i]) return { ok: false, why: '水面には建てられません' };
     if (D.facAt[i] >= 0 || S.levee[i]) return { ok: false, why: '他の施設や堤防と重なっています' };
-    if (type === 'station') { if (!S.rail[i]) return { ok: false, why: '駅は線路の上に置きます' }; if (S.road[i]) return { ok: false, why: '踏切の上には置けません' }; }
+    if (type === 'station') { if (!S.rail[i]) return { ok: false, why: '駅は線路の上に置きます' }; if (S.road[i]) return { ok: false, why: S.rail[i] === 2 ? '高架の下が道路のマスには置けません（道路のないマスへ）' : '踏切の上には置けません' }; }
     else if (S.road[i] || S.rail[i]) return { ok: false, why: '道路・線路と重なっています' };
     slope = Math.max(slope, T.slopeP[i]); cost += compensation(i); }
   if (slope > 25) return { ok: false, why: '傾斜が急すぎます（25%超）' };

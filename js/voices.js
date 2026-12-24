@@ -25,7 +25,7 @@ function nearStation(i, r = 9) {
 
 /* 話題の候補。w：重み（0なら出ない）、i：話し手のマス、t：本文 */
 function voiceTopics() {
-  const u = D.util, t = D.tot, fl = D.flow, out = [], add = (w, mood, f, who) => { if (w > 0) out.push({ w, mood, f, who }); };
+  const u = D.util, t = D.tot, fl = D.flow, out = [], add = (w, mood, f, who) => { if (S.mode === 'free' && mood === '-') w *= 0.25; /* 自由につくる：不満は控えめ */ if (w > 0) out.push({ w, mood, f, who }); };
   const mo = S.month % 12 + 1, out1 = S.neighbors.find(n => n.conn && n.id === 'togo') || S.neighbors.find(n => n.conn);
   if (t.pop < 30) return out;
   add(u.waterShort ? 6 : 0, '-', () => vpick(['また断水…お風呂入れない', '水が出ない。役場なにしてるの', 'スーパーの水が売り切れてた😇', '洗濯できないまま3日目']));
@@ -51,6 +51,7 @@ function voiceTopics() {
   add(1.5, '-', i => T.flood[i] > 0.5 ? vpick(['大雨のたびに家の前が冠水する…', '川の水位が気になって眠れない']) : null);
   add(1, '-', i => D.pol && D.pol[i] > 0.25 ? vpick(['工場の煙で洗濯物が干せない', 'トラックの音がうるさい']) : null);
   add(D.lines && D.lines.length ? 1.5 : 0, '+', () => { const L = vpick(D.lines); return vpick([`${L.name}の列車、今日も撮りに来た📷`, `${L.name}、夕方は混むね`, `${L.name}に乗って${L.to ? L.to.name : '終点'}まで行ってきた`]); }, '鉄道ファン');
+  add(S.facs.some(f => f.t === 'port') ? 2.5 : 0, '+', () => vpick(['朝の漁港、活気があってすき🐟', '港で揚がったアジ、刺身で食べた', '港の夕焼けが毎日きれい', '漁船が帰ってくる時間に港を散歩', '魚市場の食堂、朝から行列', 'フェリーの汽笛が聞こえる']));
   add(S.bus && S.bus.length ? 1 : 0, '+', () => vpick(['バスが来てくれて助かる（祖母談）', 'バス、もう少し本数ほしい']));
   /* 季節 */
   const SEASON = { 1: ['あけおめ。初詣行ってきた', '寒すぎて布団から出られない'], 3: ['卒業式だった🌸'], 4: ['桜きれい🌸', '新学期はじまった'], 5: ['GWどこも混んでる'], 7: ['夏休みだ〜'], 8: ['暑すぎ。溶ける', '花火大会やってほしい🎆'], 10: ['秋祭りたのしかった'], 12: ['今年もあっという間だった', 'イルミネーション見たい'] };

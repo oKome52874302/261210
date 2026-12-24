@@ -127,6 +127,12 @@ function genLegacy(seed, name, diff, want, size) {
     const near = (type, cx, cy, r0 = 3, r1 = 22) => { for (let r = r0; r <= r1; r++) for (let k = 0; k < 40; k++) { const a = rr() * 6.283, x = Math.round(cx + Math.cos(a) * r), y = Math.round(cy + Math.sin(a) * r);
       if (!checkFac(type, x, y).ok) continue; const d = FDEF[type]; let ok = false; for (let yy = y - 2; yy < y + d.h + 2 && !ok; yy++) for (let xx = x - 2; xx < x + d.w + 2; xx++) if (xx >= 0 && yy >= 0 && xx < W && yy < H && S.road[yy * W + xx] && D.accDist[yy * W + xx] === 0) { ok = true; break; }
       if (ok && !placeFac(type, x, y)) return true; } return false; };
+    if (L.k === 'port') { /* 港町：海辺に港（港湾）を置いて、道路でつなぐ */
+      let best = null, bd = 1e9; for (let y = 2; y < H - 4; y++) for (let x = 2; x < W - 4; x++) { const d = Math.hypot(x + 1 - hx, y + 1 - hy); if (d < 6 || d > 34 || d >= bd) continue; if (checkFac('port', x, y).ok) { best = [x, y]; bd = d; } }
+      if (best && !placeFac('port', best[0], best[1])) { rebuildNetwork(); const [px, py] = best; let tgt = null, td = 1e9;
+        for (let i = 0; i < N; i++) { if (!S.road[i] || D.accDist[i] !== 0) continue; const d = Math.hypot(i % W - px - 1, ((i / W) | 0) - py - 1); if (d < td) { td = d; tgt = i; } }
+        let st = null; for (const [ox, oy] of [[1, -1], [1, 3], [-1, 1], [3, 1], [0, -1], [2, -1], [0, 3], [2, 3]]) { const x = px + ox, y = py + oy; if (x >= 0 && y >= 0 && x < W && y < H && pathTileCost('road', y * W + x) !== null && !T.water[y * W + x]) { st = [x, y]; break; } }
+        if (tgt != null && st) { const pl = planPath('road', st[0], st[1], tgt % W, (tgt / W) | 0, false); if (pl.ok) { S.funds += pl.cost; applyPath('road', pl); } } } }
     near('school', hx, hy, 4);
     if (L.k !== 'sprawl') near('park', hx, hy, 2);
     near('police', hx, hy, 2);

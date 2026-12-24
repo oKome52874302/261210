@@ -83,7 +83,7 @@ function setTool(id) {
   if (R.follow) stopRide(); if (R.walk && id !== 'walk') stopWalk();
   if (U.pending) clearPending(true);
   U.tool = id; setOverlay(TOOL_OV[id] || U.userOv || 'none');
-  $('#routeBtn').hidden = !['road', 'avenue', 'rail'].includes(id); document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === id)); R.preview = null; R.dirty = true; if ($('#tut')) { $('#tut').dataset.k = ''; }
+  $('#routeBtn').hidden = !['road', 'avenue', 'rail'].includes(id); $('#elevBtn').hidden = id !== 'rail'; document.querySelectorAll('.tool').forEach(b => b.classList.toggle('on', b.dataset.tool === id)); R.preview = null; R.dirty = true; if ($('#tut')) { $('#tut').dataset.k = ''; }
   const t = TOOLS.find(x => x.id === id), cost = t.fac && S.mode !== 'free' ? `建設費 ${fmtMoney(FDEF[t.fac].cost)}・維持費 月${fmtN(FDEF[t.fac].up)}万円` : '';
   if (isPhone()) { closeSide(); setStatus(`<b>${esc(t.name)}</b>${cost ? '　' + cost : ''}`); const my = U.stId = (U.stId || 0) + 1; setTimeout(() => { if (U.stId === my) setStatus(''); }, 2200); }
   else { setStatus(`<b>${esc(t.name)}</b><br>${esc(S.mode === 'free' ? freeDesc(t.desc) : t.desc)}${cost ? '<br>' + cost : ''}`); if (id === 'inspect') setTimeout(() => { if (U.tool === 'inspect') setStatus(''); }, 2500); }
@@ -162,7 +162,7 @@ function updatePreview(x0, y0, x1, y1) {
   if (t.kind === 'path') { [x1, y1] = snapEdge(t.id, x1, y1); pv = planPath(t.id, x0, y0, x1, y1, U.shift ? true : U.straight); txt = `${t.name} ${pv.cells.length}マス：${fmtMoney(pv.cost)}${pv.routed ? '（自動ルート）' : ''}${pv.ok ? '' : '<br><span class="warn">通れないマスがあります</span>'}`;
     const br = pv.cells.filter(([x, y]) => T.water[y * W + x]).length; if (br && t.id !== 'levee') txt += `<br>うち橋 ${br}マス`;
     if (t.id === 'rail') { const ends = [pv.cells[0], pv.cells[pv.cells.length - 1]].filter(Boolean), nbs = ends.map(([x, y]) => { const e = x === W - 1 ? 'E' : x === 0 ? 'W' : y === 0 ? 'N' : ''; return e && S.neighbors.find(n => (n.edge === 'NE' ? 'N' : n.edge) === e); }).filter(Boolean);
-      if (nbs.length) txt += `<br><b style="color:#1e8e3e">✓ ${esc(nbs.map(n => n.name).join('・'))}と直通します</b>`;  const cr = pv.cells.filter(([x, y]) => S.road[y * W + x]).length; if (cr) txt += `<br><span class="warn">踏切 ${cr}マス（踏切の上には駅を置けません）</span>`; }
+      if (nbs.length) txt += `<br><b style="color:#1e8e3e">✓ ${esc(nbs.map(n => n.name).join('・'))}と直通します</b>`;  const cr = pv.cells.filter(([x, y]) => S.road[y * W + x]).length; if (RAIL_ELEV) txt += `<br><b>高架</b>（道路と立体交差・踏切なし）`; else if (cr) txt += `<br><span class="warn">踏切 ${cr}マス（踏切の上には駅を置けません）</span>`; }
     if (t.id === 'road' || t.id === 'avenue') { const cs = pv.cells.map(([x, y]) => y * W + x), hall = S.facs.find(f => f.t === 'cityhall');
       const touch = cs.some(i => S.road[i] || [1, -1, W, -W].some(o => i + o >= 0 && i + o < N && S.road[i + o])) || S.neighbors.some(nb => nb.stub && nb.stub.some(i => cs.includes(i) || [1, -1, W, -W].some(o => cs.includes(i + o)))) || (hall && cs.some(i => Math.abs(i % W - hall.x - 0.5) <= 3.5 && Math.abs(((i / W) | 0) - hall.y - 0.5) <= 3.5));
       if (!touch && pv.cells.length) txt += '<br><span class="warn">⚠ どの道路にもつながっていません（このままでは使われません）</span>'; }
@@ -551,7 +551,7 @@ function inspectHtml(i) {
   let title = T.water[i] ? (T.water[i] === 2 ? '海' : '川') : '未利用地';
   if (T.forest[i] && !S.cleared[i]) title = '森林';
   if (z) title = ZDEF[z].name + (l ? `（レベル${l}）` : '（空き区画）');
-  if (S.road[i]) title = (S.road[i] === 2 ? '幹線道路' : '道路') + (T.water[i] ? '（橋）' : '') + (S.rail[i] ? '・踏切' : '');
+  if (S.road[i]) title = (S.road[i] === 2 ? '幹線道路' : '道路') + (T.water[i] ? '（橋）' : '') + (S.rail[i] ? (S.rail[i] === 2 ? '・高架橋' : '・踏切') : '');
   else if (S.rail[i]) title = '鉄道';
   if (S.levee[i]) title = '堤防';
   if (fk >= 0) { const f = S.facs[fk]; title = FDEF[f.t].name + (f.conn && (f.t !== 'station' || f.active) ? '' : !f.conn ? '（道路とつながっていません）' : '（機能していません）'); }
@@ -860,7 +860,7 @@ function centerOnHall() { const h = S.facs.find(f => f.t === 'cityhall'); if (h)
 function menu() {
   const prev = U.speed; setSpeed(0);
   modal(`<h2>メニュー</h2><div class="choices">
-    <button id="mSave" class="primary">保存する</button><button id="mLoad">保存した街を読み込む</button><button id="mNew">新しい街をつくる</button><button id="mImg">地図を画像にする</button><button id="mTut">チュートリアル</button><button id="mHelp">遊び方</button><button id="mTitle">タイトルにもどる（保存します）</button>
+    ${U.undo && U.undo.length && isPortraitPhone() ? '<button id="mUndo">直前の操作を戻す</button>' : ''}<button id="mSave" class="primary">保存する</button><button id="mLoad">保存した街を読み込む</button><button id="mNew">新しい街をつくる</button><button id="mImg">地図を画像にする</button><button id="mTut">チュートリアル</button><button id="mHelp">遊び方</button><button id="mTitle">タイトルにもどる（保存します）</button>
     <button data-close>閉じる</button></div>
     <label class="chk"><input type="checkbox" id="mQuick" ${U.quick ? 'checked' : ''}> 確認なしですぐ建てる（「✅ 決定」を出さない）</label>
     <label class="chk"><input type="checkbox" id="mBub" ${U.bubbles ? 'checked' : ''}> 地図に住民の声（吹き出し）を出す</label>
@@ -868,6 +868,7 @@ function menu() {
     el.querySelector('#mBub').onchange = e => { U.bubbles = e.target.checked; R.bubble = null; R.dirty = true; try { localStorage.setItem('zk-bubble', U.bubbles ? '1' : '0'); } catch (x) { } };
     el.querySelector('#mTips').onchange = e => { U.tipsOn = e.target.checked; document.body.classList.toggle('notips', !U.tipsOn); if (!U.tipsOn && U.tab === 'tips') { U.tab = 'ov'; renderTabs(); renderPanel(true); } try { localStorage.setItem('zk-tips', U.tipsOn ? '1' : ''); } catch (er) { } };
     el.querySelector('#mQuick').onchange = e => { U.quick = e.target.checked; try { localStorage.setItem('zk-quick', U.quick ? '1' : ''); } catch (er) { } };
+    if (el.querySelector('#mUndo')) el.querySelector('#mUndo').onclick = () => { closeModal(); undo(); setSpeed(prev); };
     el.querySelector('#mSave').onclick = () => { save(); closeModal(); setSpeed(prev); };
     el.querySelector('#mLoad').onclick = () => { closeModal(); if (!loadSaved()) toast('保存データがありません', ''); };
     el.querySelector('#mNew').onclick = () => { closeModal(); newGameDialog(); };
@@ -930,9 +931,10 @@ function svgToPng(svg, w, h, fn) {
     c.toBlob(b => { const url = URL.createObjectURL(b); modal(`<h2>画像で保存</h2><p class="mute">パソコンは「ダウンロード」、スマホは画像を長押しで保存できます。</p><img class="mapimg" src="${url}" alt="${esc(fn)}"><div class="choices"><a class="primary btn" href="${url}" download="${esc(fn)}">ダウンロード</a><button data-close>閉じる</button></div>`); }, 'image/png'); };
   im.src = src;
 }
+const LCOLS = ['#00933f', '#e4007f', '#0a6fd1', '#e07b00', '#7b3fb5', '#00a0a0', '#c8102e', '#f2b600', '#7a5a3a', '#5c6670', '#00b5e2', '#8fc31f'];
 function lineMap(id) {
   computeNames(); const L = D.lines.find(l => l.id === id); if (!L) return; const st = L.stations, n = st.length + (L.from ? 1 : 0) + (L.to ? 1 : 0), gap = 70, w = Math.max(340, (n - 1) * gap + 90);
-  const items = [...(L.from ? [{ t: L.from.name + '方面', ext: 1 }] : []), ...st.map((f, k) => ({ t: facName(f).replace(/駅$/, ''), no: L.code + String(k + 1).padStart(2, '0'), f })), ...(L.to ? [{ t: L.to.name + '方面', ext: 1 }] : [])];
+  const items = [...(L.from ? [{ t: L.from.name + '方面', ext: 1 }] : []), ...st.map((f, k) => ({ t: facName(f).replace(/駅$/, ''), no: stationSignData(f).no.split('/').sort((a, b) => (a[0] === L.code ? -1 : b[0] === L.code ? 1 : 0)).join('/'), f })), ...(L.to ? [{ t: L.to.name + '方面', ext: 1 }] : [])];
   const X = k => 45 + k * gap;
   const svg = `<svg viewBox="0 0 ${w} 266" width="${w}" height="266" role="img" aria-label="${esc(L.name)}の路線図" style="max-width:none" font-family="'BIZ UDPGothic',sans-serif">
     <line x1="${X(0)}" x2="${X(n - 1)}" y1="210" y2="210" stroke="${L.color}" stroke-width="10" stroke-linecap="round"/>
@@ -941,8 +943,10 @@ function lineMap(id) {
       <text x="${X(k)}" y="186" font-size="15" font-weight="700" fill="currentColor" writing-mode="vertical-rl" text-anchor="end">${esc(it.t)}</text>`).join('')}</svg>`;
   modal(`<h2><span class="bno" style="background:${L.color}">${L.code}</span> ${esc(L.name)}</h2><p class="mute">1日の乗車 約${fmtN(L.riders)}人・駅 ${st.length}・全長 約${(L.tiles.length * 0.05).toFixed(1)}km${L.from || L.to ? '・隣町と直通' : ''}。駅を選ぶと駅名標が見られます。</p>
     <div class="routewrap">${svg}</div><div class="stbtns">${st.map(f => `<button data-st="${f.id}">${esc(facName(f))}</button>`).join('')}</div>
+    <div class="lncol" role="group" aria-label="路線の色"><span>路線の色</span>${LCOLS.map(c => `<button data-lc="${c}" aria-label="${c}" aria-pressed="${c === L.color}" style="background:${c}"></button>`).join('')}</div>
     <div class="choices"><button class="primary" data-close>閉じる</button><button id="lnName">路線名を変える</button></div>`, el => {
     el.querySelectorAll('[data-st]').forEach(b => b.onclick = () => stationSign(+b.dataset.st));
+    el.querySelectorAll('[data-lc]').forEach(b => b.onclick = () => { (S.lcol = S.lcol || {})[L.id] = b.dataset.lc; D.linesSeen = null; computeNames(); R.dirty = true; if (typeof C3 !== 'undefined') C3.sig = ''; closeModal(); lineMap(L.id); });
     el.querySelector('#lnName').onclick = () => renameDialog('L' + L.id, L.name);
   });
 }
@@ -1008,6 +1012,7 @@ function boot(data) {
   addEventListener('pagehide', () => { if (S && $('#title').hidden) save(true); }); document.addEventListener('visibilitychange', () => { if (document.hidden && S && $('#title').hidden) save(true); });
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { U.tab = b.dataset.tab; renderTabs(); renderPanel(true); $('#panel').scrollTop = 0; });
   $('#undoBtn').onclick = undo; updUndo();
+  $('#elevBtn').onclick = () => { RAIL_ELEV = !RAIL_ELEV; $('#elevBtn').textContent = RAIL_ELEV ? '高架：あり' : '高架：なし'; $('#elevBtn').setAttribute('aria-pressed', RAIL_ELEV); R.preview = null; R.dirty = true; };
   $('#routeBtn').onclick = () => { U.straight = U.straight === false ? 'diag' : U.straight === 'diag' ? true : false; $('#routeBtn').textContent = { false: '引き方：自動ルート', diag: '引き方：斜め', true: '引き方：L字' }[U.straight]; U.pvKey = ''; };
   const STN = { web: 'ナビ地図', atlas: '道路地図', topo: '地形図' };
   const applyStyle = () => { $('#styleBtn').textContent = '表示：' + STN[R.style] + ' ▸'; if (S) buildTerrain(); R.forestVer = null; R.dirty = true; };
