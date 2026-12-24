@@ -439,7 +439,7 @@ function updateNeighbors(yearly) {
     if (nb.id === 'shiomi' && u.untreated > 3000) d -= 0.12 * Math.min(3, u.untreated / 5000);
     if (nb.stub) { const p = D.pol[nb.stub[0]]; if (p > 0.25) d -= p * 0.3; }
     if (nb.conn) d += 0.03;
-    nb.rel = clamp(nb.rel + d, 0, 100);
+    nb.rel = clamp(nb.rel + d, 0, 100); if (S.mode === 'free') nb.rel = Math.max(nb.rel, 50); /* 自由モードでは隣町と険悪にならない */
     if (nb.rel < 15) for (const a of AGREEMENTS) if (S.agree[a.id] && a.partner === nb.id) { S.agree[a.id] = false; HOOK.toast(`${nb.name}が「${a.name}」を打ち切った`, '関係が悪くなりすぎました。下水処理場や汚染の対策で関係を戻しましょう。'); chron(`${nb.name}との「${a.name}」が解消`); }
     if (yearly) { nb.pop = Math.round(nb.pop * (1 + nb.growth)); nb.jobs = Math.round(nb.jobs * (1 + nb.growth)); }
     if (nb.justConn) { nb.justConn = false; HOOK.toast(`${nb.name}と道路でつながった`, '通勤・買い物・物流の行き来が始まります。'); HOOK.tip(nb.id === 'togo' ? 'straw' : 'unemp'); }

@@ -186,23 +186,24 @@ function updatePreview(x0, y0, x1, y1) {
 function snapEdge(id, x, y) { if (id !== 'rail') return [x, y]; if (x <= 2) x = 0; else if (x >= W - 3) x = W - 1; if (y <= 2) y = 0; return [x, y]; }
 /* 小物を置く・片づける */
 function placeProp(k, i) {
-  if (!S.props) S.props = []; const cur = S.props.find(p => p.i === i);
-  if (cur && cur.t === k) { S.props = S.props.filter(p => p !== cur); setStatus(`${PROPS[k].name}を片づけました`); R.dirty = true; D.ver++; return; }
+  if (!S.props) S.props = []; const cur = S.props.find(p => p.i === i), before = snap(); const keep = () => { before.fundsAfter = S.funds; U.undo.push(before); if (U.undo.length > 20) U.undo.shift(); updUndo(); };
+  if (cur && cur.t === k) { keep(); S.props = S.props.filter(p => p !== cur); setStatus(`${PROPS[k].name}を片づけました`); R.dirty = true; D.ver++; return; }
   const fk = D.facAt[i], why = T.water[i] && !S.road[i] ? '水の上には置けません' : fk >= 0 && !['park', 'bigpark', 'station', 'cityhall', 'michinoeki'].includes(S.facs[fk].t) ? '施設の上には置けません' : S.zone[i] && S.lvl[i] && S.zone[i] !== 6 ? '建物の上には置けません（道路や広場・公園・空き地に）' : S.rail[i] && !S.road[i] ? '線路の上には置けません' : null;
   if (why) { setStatus(`<span class="warn">${why}</span>`); return; }
-  if (cur) cur.t = k; else S.props.push({ i, t: k }); R.dirty = true; D.ver++;
+  keep(); if (cur) cur.t = k; else S.props.push({ i, t: k }); R.dirty = true; D.ver++;
   setStatus(`<b>${PROPS[k].glyph} ${PROPS[k].name}</b>を置きました（もう一度タップで片づける）`); if (k === 'statue' && !cur) setTimeout(() => renameDialog('pr' + i, (S.names && S.names['pr' + i]) || addressOf(i).replace(/^.*?\s/, '').replace(/[一二三四五六七八九十]+丁目$/, '') + 'の像'), 200);
 }
 /* 住民と話す */
 function folkDialog(f) {
-  const tr = FOLK_TRAIT[f.trait], first = !f.met; f.met = true; if (first && !f.wish && !tr.ok(f.home, tr.r)) f.wish = { m: S.month };
-  const tool = TOOLS.find(t => t.id === tr.tool), hearts = '♥'.repeat(f.hearts) + '♡'.repeat(5 - f.hearts);
-  const body = f.wish ? `<p class="fwish">💬 「${esc(tr.wish)}」</p><p class="mute">${esc(f.name.split(' ')[0])}さんの家のまわり（${tr.r}マス以内）に${esc(tool ? tool.name : '')}があると、お願いがかないます。</p>`
+  const tr = FOLK_TRAIT[f.trait], first = !f.met, wv = folkWish(f), hello = folkHello(f, first); f.met = true; if (f.stage == null) f.stage = f.hearts || 0; if (first && !f.wish && wv && !wv.ok(f.home, wv.r)) f.wish = { m: S.month };
+  const tool = wv && TOOLS.find(t => t.id === wv.tool), hearts = '♥'.repeat(f.hearts) + '♡'.repeat(5 - f.hearts);
+  const body = f.wish && wv ? `<p class="fwish">💬 「${esc(wv.wish)}」</p><p class="mute">${wv.r >= 99 ? '町のどこかにあれば、お願いがかないます。' : `${esc(f.name.split(' ')[0])}さんの家のまわり（${wv.r}マス以内）にあると、お願いがかないます。`}${f.stage ? `（お願い ${f.stage + 1}/5）` : ''}</p>`
+    : f.hearts >= 5 ? `<p class="fwish">💖 「${esc(S.name)}に住んでよかった！ ずっとここで暮らしたいな」</p>`
     : f.thanks && S.month - f.thanks < 24 ? `<p class="fwish">😊 「${esc(vThanks(f))}」</p>` : `<p class="fwish">「${esc(S.name)}、いい町になってきましたね」</p>`;
   modal(`<div class="folkhead"><span class="fface" aria-hidden="true">${f.face}</span><div><h2>${esc(f.name)}さん</h2><p class="mute">${esc(tr.n)}・${esc(addressOf(f.home))}<br>なかよし度 <b class="hearts" aria-label="なかよし度 ${f.hearts}/5">${hearts}</b></p></div></div>
-    <p class="fsay">「${esc(folkHello(f))}」</p>${body}
+    <p class="fsay">「${esc(hello)}」</p>${body}
     <div class="choices">${f.wish && tool ? `<button class="primary" id="fGo">${esc(tool.name)}を選ぶ</button>` : ''}<button ${f.wish ? '' : 'class="primary"'} data-close>またね</button></div>`, el => {
-    const g = el.querySelector('#fGo'); if (g) g.onclick = () => { closeModal(); if (R.walk) stopWalk(); setTool(tool.id); centerOn(f.home % W + 0.5, ((f.home / W) | 0) + 0.5, Math.max(R.cam.z, 2.4)); R.folkMark = f.home; R.dirty = true; };
+    const g = el.querySelector('#fGo'); if (g) g.onclick = () => { closeModal(); if (R.walk) stopWalk(); setTool(tool.id); centerOn(f.home % W + 0.5, ((f.home / W) | 0) + 0.5, Math.max(R.cam.z, 2.4)); if (wv.r < 99) R.folkMark = f.home; R.dirty = true; };
   });
   renderPanel(true);
 }
@@ -210,26 +211,28 @@ function nearRoad(x, y, r) { for (let yy = y - r; yy <= y + r; yy++) for (let xx
 function nearRoadRect(x, y, w, h) { for (let yy = y - 2; yy < y + h + 2; yy++) for (let xx = x - 2; xx < x + w + 2; xx++) if (xx >= 0 && yy >= 0 && xx < W && yy < H && S.road[yy * W + xx]) return true; return false; }
 /* ---------- 取り消し ---------- */
 const UNDO_ARR = ['road', 'rail', 'zone', 'lvl', 'levee', 'cleared', 'deco'];
-function snap() { const o = { funds: S.funds, facs: S.facs.map(f => ({ ...f })), fid: S.fid, bus: S.bus.map(r => ({ ...r })) }; for (const k of UNDO_ARR) o[k] = S[k].slice(); return o; }
+function snap() { const o = { funds: S.funds, month: S.month, props: (S.props || []).map(p => ({ ...p })), facs: S.facs.map(f => ({ ...f })), fid: S.fid, bus: S.bus.map(r => ({ ...r })) }; for (const k of UNDO_ARR) o[k] = S[k].slice(); return o; }
 function undo() {
-  const o = U.undo.pop(); if (!o) { setStatus('取り消せる操作がありません。'); return; }
+  if (U.pending) { clearPending(true); setStatus('決定前の操作をやめました。'); return; } /* 決定前なら、それをやめるだけ */
+  while (U.undo.length && S.month - (U.undo[U.undo.length - 1].month ?? S.month) > 6) U.undo.pop(); /* 半年より前の操作は戻さない（育った街が消えないように） */
+  const o = U.undo.pop(); if (!o) { setStatus('戻せる操作がありません（戻せるのは半年以内の操作です）。'); updUndo(); return; }
   const spent = o.funds - o.fundsAfter;
   for (let i = 0; i < N; i++) { if (S.zone[i] !== o.zone[i] || o.road[i] !== S.road[i] || o.rail[i] !== S.rail[i] || o.levee[i] !== S.levee[i]) { S.zone[i] = o.zone[i]; S.lvl[i] = o.lvl[i]; } }
   for (const k of ['road', 'rail', 'levee', 'deco']) S[k].set(o[k]);
-  S.facs = o.facs; S.fid = o.fid; S.bus = o.bus; S.funds += spent; rebuildFacAt(); D.dirtyNet = true; D.dirtyCov = true; D.ver++;
+  S.facs = o.facs; S.fid = o.fid; S.bus = o.bus; S.props = o.props || S.props; S.funds += spent; rebuildFacAt(); D.dirtyNet = true; D.dirtyCov = true; D.ver++;
   rebuildNetwork(); rebuildCoverage(); recomputeTotals(); computeFields(); R.dirty = true; renderTop(); renderPanel(true); renderGuide();
-  setStatus(`取り消しました（${fmtMoney(spent)} 返金）`); updUndo();
+  setStatus(S.mode === 'free' ? '戻しました。' : `取り消しました（${fmtMoney(spent)} 返金）`); updUndo();
 }
-function updUndo() { $('#undoBtn').disabled = !U.undo.length; }
+function updUndo() { $('#undoBtn').disabled = !U.undo.length && !U.pending; }
 /* ---------- 決定・やめる：ドラッグやタップのあと、すぐには作らず確認する ---------- */
 function setPending(t, x0, y0, x1, y1, plan) {
-  U.pending = { t, x0, y0, x1, y1, plan }; U.pvKey = '';
+  U.pending = { t, x0, y0, x1, y1, plan }; U.pvKey = ''; updUndo(); document.body.classList.add('pending');
   if (plan) { R.preview = plan; R.dirty = true; setStatus(`撤去 ${plan.n}マス：${fmtMoney(plan.cost)}${plan.what ? '（' + esc(plan.what) + '）' : ''}`); } else updatePreview(x0, y0, x1, y1);
   const pv = R.preview, txt = $('#status').innerHTML, ok = pv && (pv.ok !== false) && (pv.n === undefined || pv.n > 0) && !(pv.cost > S.funds) && !(t.zone && pv.cells && !pv.cells.some(c => c[2]));
   $('#cfmTxt').innerHTML = txt || esc(t.name); $('#cfmOk').disabled = !ok; $('#cfm').hidden = false; setStatus('');
 }
-function clearPending(quiet) { U.pending = null; $('#cfm').hidden = true; R.preview = null; U.pvKey = ''; R.dirty = true; if (!quiet) setStatus('やめました。'); }
-function confirmPending() { const p = U.pending; if (!p) return; U.pending = null; $('#cfm').hidden = true; commit(p.t, p.x0, p.y0, p.x1, p.y1, p.plan); }
+function clearPending(quiet) { U.pending = null; document.body.classList.remove('pending'); setTimeout(updUndo, 0); $('#cfm').hidden = true; R.preview = null; U.pvKey = ''; R.dirty = true; if (!quiet) setStatus('やめました。'); }
+function confirmPending() { const p = U.pending; if (!p) return; U.pending = null; document.body.classList.remove('pending'); $('#cfm').hidden = true; commit(p.t, p.x0, p.y0, p.x1, p.y1, p.plan); }
 function commit(t, x0, y0, x1, y1, plan) {
   let err = null; const before = snap();
   if (plan) err = applyBulldoze(plan);
@@ -351,15 +354,15 @@ function renderTut() {
   el.classList.toggle('mini', mini);
   if (el.dataset.k !== key) {
     el.dataset.k = key;
-    if (mini) { el.innerHTML = `<span class="tp">${S.tut ? `${S.tut}/${TUT.length - 1}` : ""}</span><b>${esc(st.t)}</b>${st.look ? '<button class="ghost" id="tLook2">つなぐ先</button>' : ''}${st.lookHam ? '<button class="ghost" id="tHam2">集落</button>' : ''}<button class="ghost" id="tOpen" aria-label="説明を開く">説明</button>`; if (st.look) el.querySelector('#tLook2').onclick = lookLink; if (st.lookHam) el.querySelector('#tHam2').onclick = lookHam; el.querySelector('#tOpen').onclick = () => { U.tutOpen = true; el.dataset.k = ''; renderTut(); }; }
-    else { const lines = tutLines(), li = Math.min(U.tutLine || 0, lines.length - 1), last = li === lines.length - 1, happy = /！|やった|すてき|安心/.test(lines[li]);
+    el.onclick = null; if (mini) { el.innerHTML = `<span class="tp">${S.tut ? `${S.tut}/${TUT.length - 1}` : ""}</span><b>${esc(st.t)}</b>${st.look ? '<button class="ghost" id="tLook2">つなぐ先</button>' : ''}${st.lookHam ? '<button class="ghost" id="tHam2">集落</button>' : ''}<button class="ghost" id="tOpen" aria-label="説明を開く">説明</button>`; if (st.look) el.querySelector('#tLook2').onclick = lookLink; if (st.lookHam) el.querySelector('#tHam2').onclick = lookHam; el.querySelector('#tOpen').onclick = () => { U.tutOpen = true; el.dataset.k = ''; renderTut(); }; }
+    else { el.onclick = null; const lines = tutLines(), li = Math.min(U.tutLine || 0, lines.length - 1), last = li === lines.length - 1, happy = /！|やった|すてき|安心/.test(lines[li]);
       el.innerHTML = `<div class="vn" id="vnBox" role="button" tabindex="0" aria-label="${last ? '' : 'つづきを読む'}"><div class="face">${guideFace(happy ? 'smile' : '')}</div><div class="vtxt"><span class="vname">${GUIDE_NAME}<small>${S.tut ? `${S.tut} / ${TUT.length - 1}　${esc(st.t)}` : ''}</small></span><p id="vLine"></p>${last ? '' : '<span class="vmore" aria-hidden="true">▼</span>'}</div></div>
       ${last ? `<div class="tb">${st.look ? '<button id="tLook">つなぐ先を見る</button>' : ''}${st.lookHam ? '<button id="tHam">集落を見る</button>' : ''}${(stTool && U.tool === stTool) || U.tutOpen ? '<button id="tMin">たたむ</button>' : ''}
       ${tool && U.tool !== stTool ? `<button class="primary" id="tGo">${esc(tool.name)}を選ぶ</button>` : ''}${st.next ? `<button class="primary" id="tNext">${S.tut === TUT.length - 1 ? 'はじめる！' : S.tut === 0 ? 'まかせて！' : 'なるほど'}</button>` : ''}${st.skip ? '<button id="tSkip">あとでやる</button>' : ''}
       <button class="ghost" id="tEnd">チュートリアルを終える</button></div>` : `<div class="tb"><button class="ghost" id="tEnd">チュートリアルを飛ばす</button></div>`}`;
       typeLine(el.querySelector('#vLine'), lines[li]);
       const adv = () => { if (U.typing) { finishType(); return; } if (!last) { U.tutLine = li + 1; el.dataset.k = ''; renderTut(); } };
-      el.querySelector('#vnBox').onclick = adv; el.querySelector('#vnBox').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); adv(); } }; }
+      el.querySelector('#vnBox').onclick = adv; el.onclick = e => { if (!e.target.closest('button') && !e.target.closest('#vnBox')) adv(); }; /* 吹き出しのどこを押しても進む */ el.querySelector('#vnBox').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); adv(); } }; }
     el.classList.toggle('scene', !!st.scene && !mini); document.body.classList.toggle('tutScene', !!st.scene && !mini);
     const b = (id, fn) => { const e = el.querySelector(id); if (e) e.onclick = fn; };
     b('#tLook', lookLink); b('#tHam', lookHam);
@@ -542,6 +545,8 @@ function renderTabs() {
 }
 function renderPanel(force) {
   if (!S || !D) return;
+  { const pe = $('#panel'); if (!pe.dataset.hold) { pe.dataset.hold = 1; const t = () => { U.panelTouch = performance.now(); }; pe.addEventListener('pointerdown', t); pe.addEventListener('pointermove', t); pe.addEventListener('wheel', t, { passive: true }); pe.addEventListener('scroll', t, { passive: true }); pe.addEventListener('pointerenter', () => { U.panelHover = true; }); pe.addEventListener('pointerleave', () => { U.panelHover = false; }); } }
+  if (!force && (performance.now() - (U.panelTouch || 0) < 2000 || (U.panelHover && matchMedia('(hover: hover)').matches && performance.now() - (U.panelTouch || 0) < 6000))) return; /* さわっている間は作り直さない（ボタンの押し損じを防ぐ） */
   if (!force && U.panelVer === D.ver) return; U.panelVer = D.ver;
   if (S.mode === 'free' && (U.tab === 'fin' || U.tab === 'nb')) U.tab = 'ov';
   const el = $('#panel'), st = el.scrollTop; const f = { ov: panelOverview, fin: panelFinance, nb: panelNeighbors, ms: panelMissions, tips: panelTips, vo: panelVoices }[U.tab];
@@ -626,10 +631,10 @@ function panelOverview() {
     <div class="stat"><span>駅</span><b class="num">${S.facs.filter(q => q.t === 'station').length}</b><small>鉄道 ${(D.lines || []).length}路線</small></div>
     <div class="stat"><span>お店など</span><b class="num">${(D.poi || []).length}</b><small>景観 ${S.deco ? S.deco.reduce((a, v) => a + (v ? 1 : 0), 0) : 0}マス</small></div></div>`;
     { const fs = (S.folks || []).filter(f => f.met); const unmet = (S.folks || []).length - fs.length;
-      h += `<h3>知り合いの住民</h3>` + (fs.length ? `<ul class="folks">${fs.map(f => `<li><span class="fface" aria-hidden="true">${f.face}</span><span><b>${esc(f.name)}さん</b> <small class="hearts">${'♥'.repeat(f.hearts)}${'♡'.repeat(5 - f.hearts)}</small><br><small>${f.wish ? '💬 ' + esc(FOLK_TRAIT[f.trait].wish) : esc(FOLK_TRAIT[f.trait].n)}</small></span><button data-folk="${f.id}">会いに行く</button></li>`).join('')}</ul>` : '')
+      h += `<h3>知り合いの住民</h3>` + (fs.length ? `<ul class="folks">${fs.map(f => `<li><span class="fface" aria-hidden="true">${f.face}</span><span><b>${esc(f.name)}さん</b> <small class="hearts">${'♥'.repeat(f.hearts)}${'♡'.repeat(5 - f.hearts)}</small><br><small>${f.wish && folkWish(f) ? '💬 ' + esc(folkWish(f).wish) : esc(FOLK_TRAIT[f.trait].n)}</small></span><button data-folk="${f.id}">会いに行く</button></li>`).join('')}</ul>` : '')
         + (unmet > 0 ? `<p class="locked">「歩く」で住宅地を歩くと、住民に出会えます（あと${unmet}人）。${fs.length ? '' : '住民の家のそばで「👋 話す」ボタンが出ます。'}</p>` : ''); }
     if (typeof STAMPS !== 'undefined') { S.stamps = S.stamps || {}; const nGot = STAMPS.filter(s => S.stamps[s.k]).length, nx = stampNext();
-      h += `<h3>まちのスタンプ帳 <small class="mute">${nGot}/${STAMPS.length}</small></h3><div class="stamps">${STAMPS.map(s => S.stamps[s.k] ? `<div class="stamp got" title="${esc(s.n)}（${yearOf(S.stamps[s.k])}年）"><span aria-hidden="true">${s.ic}</span><small>${esc(s.n)}</small></div>` : `<div class="stamp" title="${esc(s.h)}"><span aria-hidden="true">？</span><small>${esc(s.n)}</small></div>`).join('')}</div>`
+      h += `<h3>まちのスタンプ帳 <small class="mute">${nGot}/${STAMPS.length}</small></h3><div class="stamps">${STAMPS.map(s => S.stamps[s.k] ? `<button class="stamp got" data-stamp="${s.k}" aria-label="${esc(s.n)}（もらった）"><span aria-hidden="true">${s.ic}</span><small>${esc(s.n)}</small></button>` : `<button class="stamp" data-stamp="${s.k}" aria-label="${esc(s.n)}（まだ）：${esc(s.h)}"><span aria-hidden="true">？</span><small>${esc(s.n)}</small></button>`).join('')}</div>`
         + (nx ? `<p class="mute">つぎのおすすめ：<b>${nx.ic} ${esc(nx.n)}</b> — ${esc(nx.h)}</p>` : '<p>🎉 スタンプを全部集めました！</p>'); }
     h += `<h3>推移</h3>${spark('pop', '#3a9d4a', '人口（最近10年）')}`; if (!S.hist.length) h += '<p class="locked">時間が進むとグラフが出ます。</p>';
     return h + `<p class="locked">マスをタップ（クリック）すると、ここに詳しい情報が出ます。</p>`; }
@@ -731,6 +736,7 @@ function bindPanel(el) {
   el.querySelectorAll('[data-sign]').forEach(x => x.onclick = () => stationSign(+x.dataset.sign));
   el.querySelectorAll('[data-pin]').forEach(x => x.onclick = () => pinDialog(+x.dataset.pin));
   el.querySelectorAll('[data-line]').forEach(x => x.onclick = () => lineMap(+x.dataset.line));
+  el.querySelectorAll('[data-stamp]').forEach(x => x.onclick = () => { const s = STAMPS.find(q => q.k === x.dataset.stamp); if (!s) return; const got = (S.stamps || {})[s.k]; toast(`${got ? s.ic : '？'} ${s.n}`, got ? `${yearOf(got)}年にもらいました` : `ヒント：${s.h}`); });
   el.querySelectorAll('[data-folk]').forEach(x => x.onclick = () => { const f = S.folks.find(q => q.id === +x.dataset.folk); if (!f) return; if (isPhone()) closeSide(); setTool('walk'); startWalk(f.home % W, (f.home / W) | 0); });
   el.querySelectorAll('[data-ridel]').forEach(x => x.onclick = () => { if (R.walk) stopWalk(); if (isPhone()) closeSide(); startRide({ id: +x.dataset.ridel, k: 0 }); rideFp(true); });
   el.querySelectorAll('[data-route]').forEach(x => x.onclick = () => routeMap(+x.dataset.route));
@@ -855,7 +861,7 @@ const VIBES = [
   { k: 'port', n: '港町', d: '海辺に家と工場が並ぶ' },
   { k: 'river', n: '川沿いの町', d: '川の両岸に広がる町' },
 ];
-function startFree(seed, name, tut, vibe, size) {
+function startFree(seed, name, tut, vibe, size) { if (U.pendSlot) { useSlot(U.pendSlot); U.pendSlot = null; } /* 新しい街は、選んだ枠に保存 */
   modal('<h2>街を用意しています…</h2><p>道路と家を並べています。</p>', () => { });
   setTimeout(() => { const L = genLegacy(seed, name, 'easy', vibe, size); S.mode = 'free'; S.tsize = size; S.funds = 1e9; S.approval = 80; S.req = null; S.bonds = []; S.chron = []; chron(`「${S.name}」の街づくりがはじまる（人口 ${D.tot.pop.toLocaleString()}人）`);
     closeModal(); $('#title').hidden = true; U.undo = []; updUndo(); U.guideHide = null; afterLoad(); centerOnHall(); U.inspect = -1; R.sel = -1; if ($('#tut')) $('#tut').dataset.k = ''; setTool('inspect');
@@ -868,7 +874,29 @@ function startNew(seed, name, diff, tut, theme) {
   setTool('inspect'); landHint();
 }
 // タイトル画面：保存した街（なければ見本の街）の地図を背景にゆっくり動かす
-function readSave() { try { const s = localStorage.getItem(U.saveKey); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+/* ---------- 保存：3つの枠。上書きの前に確認。ファイルへの書き出し・読み込み ---------- */
+const SLOTS = ['zero-city-save-v1', 'zero-city-save-s2', 'zero-city-save-s3'];
+function slotInfo(k) { try { const s = localStorage.getItem(k); if (!s) return null; const o = JSON.parse(s); return { k, o, name: o.name, year: yearOf(Math.max(0, (o.month || 1) - 1)), pop: o.hist && o.hist.length ? o.hist[o.hist.length - 1].pop : 0, at: o.savedAt || 0 }; } catch (e) { return null; } }
+function allSlots() { return SLOTS.map(k => ({ k, info: slotInfo(k) })); }
+function latestSlot() { const f = allSlots().filter(x => x.info).sort((a, b) => b.info.at - a.info.at); return f.length ? f[0].k : null; }
+function readSave() { try { try { const l = localStorage.getItem('zk-slot'); if (l && SLOTS.includes(l) && localStorage.getItem(l)) U.saveKey = l; else { const k = latestSlot(); if (k) U.saveKey = k; } } catch (e) { } const s = localStorage.getItem(U.saveKey); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+function useSlot(k) { U.saveKey = k; try { localStorage.setItem('zk-slot', k); } catch (e) { } }
+/* 枠を選ぶ：mode = 'new'（新しい街をどこに）/ 'load'（どれを開く）/ 'import'（ファイルをどこに） */
+function slotPicker(mode, done) {
+  const sl = allSlots(), title = { new: '新しい街をどこに保存する？', load: '保存した街を開く', import: '読み込んだ街をどこに入れる？' }[mode];
+  const cur = S && S.name ? U.saveKey : null;
+  modal(`<h2>${title}</h2><p class="mute">${mode === 'load' ? '今の街は保存してから切り替えます。' : '空いている枠がおすすめです。使っている枠を選ぶと、その街は消えます。'}</p><div class="slots">${sl.map((x, n) => `<button class="slot${x.info ? '' : ' empty'}" data-k="${x.k}" ${mode === 'load' && !x.info ? 'disabled' : ''}>
+    <b>枠${n + 1}${cur === x.k ? '（遊んでいる街）' : ''}</b>${x.info ? `<span>${esc(x.info.name)}・${x.info.year}年・人口 ${fmtN(x.info.pop)}人</span>` : '<span class="mute">空き</span>'}</button>`).join('')}</div>
+    <div class="choices"><button data-close>やめる</button></div>`, el => {
+    el.querySelectorAll('.slot').forEach(b => b.onclick = () => { const k = b.dataset.k, info = slotInfo(k);
+      if (mode !== 'load' && info) { modal(`<h2>上書きしますか？</h2><p>枠${SLOTS.indexOf(k) + 1}の「<b>${esc(info.name)}</b>」（${info.year}年・人口 ${fmtN(info.pop)}人）は消えて、元に戻せません。</p><div class="choices"><button class="danger" id="ovOk">消して上書きする</button><button data-close>やめる</button></div>`, e2 => { e2.querySelector('#ovOk').onclick = () => { closeModal(); done(k); }; }); return; }
+      closeModal(); done(k); }); });
+}
+function exportSave() { try { const o = serialize(); o.savedAt = Date.now(); const blob = new Blob([JSON.stringify(o)], { type: 'application/json' }), a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${S.name}_${yearOf(S.month)}年.zeromachi.json`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); toast('ファイルに書き出しました', '友達に送ったり、別の端末で読み込んだりできます。'); } catch (e) { toast('書き出せませんでした', ''); } }
+function importSave() { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.onchange = () => { const f = inp.files[0]; if (!f) return; f.text().then(t => { let o; try { o = JSON.parse(t); if (!o || !o.seed || !o.name) throw 0; } catch (e) { toast('読み込めませんでした', '「ゼロからの街」で書き出したファイルを選んでください。'); return; }
+    slotPicker('import', k => { try { if (S && S.name) save(true); localStorage.setItem(k, JSON.stringify(o)); useSlot(k); if (loadSaved()) { $('#title').hidden = true; setSpeed(0); toast(`「${o.name}」を読み込みました`, `枠${SLOTS.indexOf(k) + 1}に入れました。`); } } catch (e) { toast('保存する場所が足りません', '使っていない枠を空けてください。'); } }); }); };
+  inp.click(); }
 function titleScreen() {
   setSpeed(0); const sv = readSave(), el = $('#title'), img = $('#titleImg');
   try { const small = !sv || !sv.hist || !sv.hist.length || sv.hist[sv.hist.length - 1].pop < 1500; deserialize(small ? DEMO_SAVE : sv); // 自分の街がまだ小さいうちは見本の街を背景にする
@@ -878,20 +906,22 @@ function titleScreen() {
   if (sv) { const pop = sv.hist && sv.hist.length ? sv.hist[sv.hist.length - 1].pop : 0;
     main.innerHTML = `つづきから<small>${esc(sv.name)}・${yearOf(Math.max(0, (sv.month || 1) - 1))}年・人口 ${fmtN(pop)}人</small>`; nw.hidden = false; }
   else { main.textContent = 'はじめる'; nw.hidden = true; }
+  { const n = allSlots().filter(x => x.info).length, ob = $('#ttSlots'); if (ob) { ob.hidden = n < 2; ob.textContent = `ほかの街を開く（${n}）`; ob.onclick = () => slotPicker('load', k => { useSlot(k); if (loadSaved()) { el.hidden = true; setSpeed(0); landHint(); } }); } }
   main.onclick = () => { if (sv && loadSaved()) { el.hidden = true; setSpeed(0); toast('前回の続きから', '一時停止中です。▶ で再開します。'); landHint(); } else newGameDialog(); };
-  nw.onclick = () => newGameDialog();
+  nw.onclick = () => slotPicker('new', k => { U.pendSlot = k; newGameDialog(); });
+  $('#ttImport') && ($('#ttImport').onclick = importSave);
   $('#ttHow').onclick = help;
   el.hidden = false;
 }
 function fitZoom() { return Math.min(R.vw / (W * TS), R.vh / (H * TS)); }
 function afterLoad() { document.body.classList.toggle('free', S.mode === 'free'); if (S.mode === 'free' && typeof ensureFolks === 'function') { rebuildNetwork(); ensureFolks(); stampsTick(true); } setTutSet(); U.inbox = []; renderInbox(); D.linesSeen = null; computeNames(); buildTerrain(); R.dirty = true; U.prevPop = D.tot.pop; renderTop(); renderPanel(true); const g = $('#guide'); g.dataset.k = ''; renderGuide(); }
-function save(silent) { try { localStorage.setItem(U.saveKey, JSON.stringify(serialize())); if (!silent) toast('保存しました', 'このブラウザに保存されます。'); } catch (e) { if (!silent) toast('保存できませんでした', 'このブラウザでは保存が使えないようです。'); } }
+function save(silent) { try { const o = serialize(); o.savedAt = Date.now(); localStorage.setItem(U.saveKey, JSON.stringify(o)); localStorage.setItem('zk-slot', U.saveKey); if (!silent) toast('保存しました', 'このブラウザに保存されます。'); } catch (e) { if (!silent) toast('保存できませんでした', 'このブラウザでは保存が使えないようです。'); } }
 function loadSaved() { try { const s = localStorage.getItem(U.saveKey); if (!s) return false; deserialize(JSON.parse(s)); U.undo = []; updUndo(); afterLoad(); centerOnHall(); return true; } catch (e) { return false; } }
 function centerOnHall() { const h = S.facs.find(f => f.t === 'cityhall'); if (h) centerOn(h.x + 1, h.y + 1, Math.max(1, fitZoom() * 1.6)); else centerOn(W / 2, H / 2, fitZoom() * 1.4); }
 function menu() {
   const prev = U.speed; setSpeed(0);
   modal(`<h2>メニュー</h2><div class="choices">
-    ${U.undo && U.undo.length && isPortraitPhone() ? '<button id="mUndo">直前の操作を戻す</button>' : ''}<button id="mSave" class="primary">保存する</button><button id="mLoad">保存した街を読み込む</button><button id="mNew">新しい街をつくる</button><button id="mImg">地図を画像にする</button><button id="mTut">チュートリアル</button><button id="mHelp">遊び方</button><button id="mTitle">タイトルにもどる（保存します）</button>
+    ${U.undo && U.undo.length && isPortraitPhone() ? '<button id="mUndo">直前の操作を戻す</button>' : ''}<button id="mSave" class="primary">保存する</button><button id="mLoad">ほかの街を開く</button><button id="mNew">新しい街をつくる</button><button id="mExp">ファイルに書き出す</button><button id="mImp">ファイルから読み込む</button><button id="mImg">地図を画像にする</button><button id="mTut">チュートリアル</button><button id="mHelp">遊び方</button><button id="mTitle">タイトルにもどる（保存します）</button>
     <button data-close>閉じる</button></div>
     <label class="chk"><input type="checkbox" id="mQuick" ${U.quick ? 'checked' : ''}> 確認なしですぐ建てる（「✅ 決定」を出さない）</label>
     <label class="chk"><input type="checkbox" id="mBub" ${U.bubbles ? 'checked' : ''}> 地図に住民の声（吹き出し）を出す</label>
@@ -901,8 +931,10 @@ function menu() {
     el.querySelector('#mQuick').onchange = e => { U.quick = e.target.checked; try { localStorage.setItem('zk-quick', U.quick ? '1' : ''); } catch (er) { } };
     if (el.querySelector('#mUndo')) el.querySelector('#mUndo').onclick = () => { closeModal(); undo(); setSpeed(prev); };
     el.querySelector('#mSave').onclick = () => { save(); closeModal(); setSpeed(prev); };
-    el.querySelector('#mLoad').onclick = () => { closeModal(); if (!loadSaved()) toast('保存データがありません', ''); };
-    el.querySelector('#mNew').onclick = () => { closeModal(); newGameDialog(); };
+    el.querySelector('#mLoad').onclick = () => { closeModal(); save(true); slotPicker('load', k => { useSlot(k); if (loadSaved()) toast(`「${S.name}」を開きました`, '一時停止中です。▶ で再開します。'); }); };
+    el.querySelector('#mNew').onclick = () => { closeModal(); save(true); slotPicker('new', k => { U.pendSlot = k; newGameDialog(); }); };
+    el.querySelector('#mExp').onclick = () => { closeModal(); exportSave(); setSpeed(prev); };
+    el.querySelector('#mImp').onclick = () => { closeModal(); save(true); importSave(); };
     el.querySelector('#mHelp').onclick = help;
     el.querySelector('#mTitle').onclick = () => { save(true); closeModal(); titleScreen(); };
     el.querySelector('#mImg').onclick = mapImage;

@@ -81,8 +81,10 @@ function lifeTick() {
       happen(`${sur}${fam}が ${addressOf(i).replace(S.name + ' ', '')} に引っ越してきました`, i, '🏠'); } }
   /* 開店：新しくできたお店 */
   if (D.poi) { const seen = S.poiSeen || (S.poiSeen = D.poi.map(p => p.key)), set = new Set(seen), fresh = D.poi.filter(p => !set.has(p.key));
-    if (fresh.length && S.month > 3) { const p = fresh[0]; happen(`${p.name}が ${addressOf(p.y * W + p.x).replace(S.name + ' ', '')} にオープン！`, p.y * W + p.x, '🎉'); }
-    S.poiSeen = D.poi.map(p => p.key); }
+    const nm = S.poiNames || (S.poiNames = D.poi.map(p => p.name)), nset = new Set(nm); for (const p of fresh) S.poiSeen.push(p.key); if (S.poiSeen.length > 3000) S.poiSeen.splice(0, S.poiSeen.length - 3000);
+    const nw = fresh.filter(p => !nset.has(p.name)); /* 同じ名前のお店は1度だけ知らせる */ for (const p of nw) nm.push(p.name); if (nm.length > 2000) nm.splice(0, nm.length - 2000);
+    if (nw.length && S.month > 3) { const p = nw[0]; happen(`${p.name}が ${addressOf(p.y * W + p.x).replace(S.name + ' ', '')} にオープン！`, p.y * W + p.x, '🎉'); }
+  }
 }
 
 /* 地図にお祭りの飾り（花火・ちょうちん・光）を描く。動きがあれば true */
