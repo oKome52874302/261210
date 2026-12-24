@@ -82,6 +82,6 @@ function voicesTick() {
   for (let tries = 0; tries < 5 && tot > 0; tries++) {
     let r = Math.random() * tot, k = 0; while (r > tp[k].w) { r -= tp[k].w; k++; }
     const o = tp[k], i = voiceTile(), txt = o.f(i);
-    if (txt && !(S.voices || []).slice(0, 6).some(v => v.t === txt)) { pushVoice({ who: voiceWho(i, o.who), t: txt, i, mood: o.mood }); return; }
+    if (txt && !(S.voices || []).slice(0, 40).some(v => v.t === txt)) { pushVoice({ who: voiceWho(i, o.who), t: txt, i, mood: o.mood }); return; }
   }
 }

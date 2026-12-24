@@ -338,7 +338,7 @@ function computeLinesNet() {
     if (horiz ? a % W > b % W : a > b) path = path.slice().reverse();
     const st = [], seen = new Set(); for (const i of path) { const f = stAt.get(i); if (f && !seen.has(f.id)) { seen.add(f.id); st.push(f); } } if (!st.length) continue;
     const k = lines.length, id = 1000 + rl.id, nbA = edgeNb(path[0]), nbB = edgeNb(path[path.length - 1]);
-    const nm = nameOf('L' + id, (nbA || nbB) ? (nbB || nbA).name.replace(/(市|町|村)$/, '') + '線' : cityBase() + (k ? ['', '中央', '環状', '臨海', '山手', '南北'][k % 6] || k + 1 : '') + '線');
+    const nm = nameOf('L' + id, (nbA || nbB) ? (nbB || nbA).name.replace(/(市|町|村)$/, '') + '線' : cityBase() + (k ? ['', '中央', '環状', T.water.some(v => v === 2) ? '臨海' : '北部', '山手', '南北'][k % 6] || k + 1 : '') + '線');
     const L = { id, name: nm, color: LINEC[k % LINEC.length], code: String.fromCharCode(65 + k), stations: st, from: nbA, to: nbB, tiles: path, path, riders: 0 };
     st.forEach((f, n) => { if (!D.stLine[f.id]) D.stLine[f.id] = { line: L, idx: n }; (D.stLines[f.id] = D.stLines[f.id] || []).push(L); });
     lines.push(L);

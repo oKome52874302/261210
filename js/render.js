@@ -27,7 +27,7 @@ let _nc = {}; const _railCols = [];
 function chainsCached(key, ver, has, cls) { if (_nc[key] && _nc[key].v === ver) return _nc[key].c; const c = netChains(has, cls); _nc[key] = { v: ver, c }; return c; }
 let _rc = { key: null, map: new Map() };
 function railColors() { // 路線ごとの色（駅からたどれる線路に色を付ける）
-  if (_rc.key === D.lines) return _rc.map; const m = new Map(); _rc = { key: D.lines, map: m };
+  const rk = (D.lines || []).map(L => L.id + L.color).join(); if (_rc.key === D.lines && _rc.ck === rk) return _rc.map; const m = new Map(); _rc = { key: D.lines, ck: rk, map: m }; /* 色を変えたら塗り直す */
   if (S.rlines) { for (const L of D.lines || []) for (const i of L.path) if (!m.has(i)) m.set(i, L.color); return m; } /* 路線網：路線ごとに、その路線の線路だけを塗る */
   for (const L of D.lines || []) { const q = []; for (const f of L.stations) { const d = FDEF[f.t]; for (let y = f.y - 1; y <= f.y + d.h; y++) for (let x = f.x - 1; x <= f.x + d.w; x++) { if (x < 0 || y < 0 || x >= W || y >= H) continue; const i = y * W + x; if (S.rail[i] && !m.has(i)) { m.set(i, L.color); q.push(i); } } }
     while (q.length) { const i = q.pop(), x = i % W, y = (i / W) | 0; for (const [dx, dy] of DIRS) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue; const j = ny * W + nx; if (S.rail[j] && !m.has(j)) { m.set(j, L.color); q.push(j); } } } }
@@ -237,7 +237,7 @@ function draw() {
   // 鉄道（地図記号風：線の色＋白の破線。路線ごとに色を変える。橋は黒い縁取り）
   { const rc = railColors(), cols = _railCols, ci = c => { let k = cols.indexOf(c); if (k < 0) { cols.push(c); k = cols.length - 1; } return k; };
     const colOf = i => at ? (rc.get(i) || a.rail) : (R.dark ? '#cfd6d8' : '#1b1b1b');
-    const chs = chainsCached('rail', arrSig(S.rail) + ':' + at + ':' + R.dark + ':' + (D.lines ? D.lines.length : 0) + ':' + rc.size, i => S.rail[i] > 0, i => ci(colOf(i)) * 2 + (T.water[i] || S.rail[i] === 2 ? 1 : 0)); /* 橋と高架はふちどり */
+    const chs = chainsCached('rail', arrSig(S.rail) + ':' + at + ':' + R.dark + ':' + (D.lines ? D.lines.map(L => L.color).join() : '') + ':' + rc.size, i => S.rail[i] > 0, i => ci(colOf(i)) * 2 + (T.water[i] || S.rail[i] === 2 ? 1 : 0)); /* 橋と高架はふちどり */
     const st = (list, w, col, dash) => { if (!list.length) return; g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash || []); g.beginPath(); for (const ch of list) { const p0 = ch.p; g.moveTo(p0[0][0], p0[0][1]); if (p0.length === 1) g.lineTo(p0[0][0] + 8, p0[0][1]); for (let k = 1; k < p0.length; k++) g.lineTo(p0[k][0], p0[k][1]); for (const e of ch.edge || []) { g.moveTo(e[0], e[1]); g.lineTo(e[2], e[3]); } } g.stroke(); };
     g.lineCap = 'butt'; g.lineJoin = 'round'; st(chs.filter(c => c.c % 2), 8, at ? a.bridge : '#333');
     for (let k = 0; k < cols.length; k++) st(chs.filter(c => (c.c >> 1) === k), WEB() ? 3.2 : at ? 4.2 : 3.6, cols[k]);
@@ -360,8 +360,12 @@ function trainAt(tl, t) {
   const s = tl.seg[lo]; if (!s) return { p: 0, dir: 1 }; const f = s.t1 > s.t0 ? (t - s.t0) / (s.t1 - s.t0) : 0;
   return { p: s.a + (s.b - s.a) * f, dir: s.b >= s.a ? 1 : -1 };
 }
-function pathXY(P, p) { p = clamp(p, 0, P.length - 1); const k = Math.floor(p), f = p - k, a = P[k], b = P[Math.min(P.length - 1, k + 1)];
-  return [((a % W) + ((b % W) - (a % W)) * f + .5) * TS, (((a / W) | 0) + (((b / W) | 0) - ((a / W) | 0)) * f + .5) * TS]; }
+/* マスの並びを、なめらかな線に（斜めの階段をまっすぐに、角は丸く）。端は動かさない */
+function smoothPath(t) { let P = t.map(i => [(i % W) + 0.5, ((i / W) | 0) + 0.5]); const n = P.length; if (n < 4) return P;
+  for (let pass = 0; pass < 3; pass++) { const Q = P.map(p => p.slice()); for (let k = 1; k < n - 1; k++) { const r = Math.min(2, k, n - 1 - k); let sx = 0, sy = 0; for (let j = -r; j <= r; j++) { sx += P[k + j][0]; sy += P[k + j][1]; } Q[k] = [sx / (2 * r + 1), sy / (2 * r + 1)]; } P = Q; }
+  return P; }
+function pathXY(P, p) { p = clamp(p, 0, P.length - 1); if (!P._sm || P._sm.length !== P.length) P._sm = smoothPath(P); const S2 = P._sm, k = Math.floor(p), f = p - k, a = S2[k], b = S2[Math.min(P.length - 1, k + 1)];
+  return [(a[0] + (b[0] - a[0]) * f) * TS, (a[1] + (b[1] - a[1]) * f) * TS]; }
 function trainCount(L) { return Math.max(1, Math.min(4, Math.floor(L.stations.length / 2))); }
 /* k番目の列車の今の位置・向き・次の駅・行き先 */
 function trainState(L, k) {
@@ -448,10 +452,11 @@ function centerOn(tx, ty, z) { const c = R.cam; if (z) c.z = z; c.x = tx * TS - 
 /* ---------- 道路地図スタイル（空想地図風） ---------- */
 /* 小物：拡大したときだけ、マスの中に小さな絵で */
 function drawFolks(g) { /* 住民：歩いているときは全員、ふだんはお願いのある知り合いだけ */
+  if (R.spot != null) { if (S.zone[R.spot] || S.road[R.spot]) R.spot = null; else { const cx = (R.spot % W + 0.5) * TS, cy = (((R.spot / W) | 0) + 0.5) * TS; g.save(); g.strokeStyle = '#1a73e8'; g.fillStyle = 'rgba(26,115,232,.12)'; g.lineWidth = 2.5 / R.cam.z; g.setLineDash([6 / R.cam.z, 4 / R.cam.z]); g.beginPath(); g.arc(cx, cy, TS * 2.2, 0, 7); g.fill(); g.stroke(); g.restore(); } } /* おすすめの場所 */
   if (!S.folks || !S.folks.length || R.cam.z < 1.2) return; const walking = !!R.walk;
   g.save(); g.textAlign = 'center'; g.textBaseline = 'middle';
   for (const f of S.folks) { if (!walking && !(f.met && f.wish) && R.folkMark !== f.home) continue; const cx = (f.home % W + 0.5) * TS, cy = (((f.home / W) | 0) + 0.5) * TS;
-    if (R.folkMark === f.home) { g.strokeStyle = '#e0457b'; g.lineWidth = 2.5 / R.cam.z; g.beginPath(); g.arc(cx, cy, TS * 2.2, 0, 7); g.stroke(); }
+    if (R.folkMark === f.home) { g.strokeStyle = '#e0457b'; g.lineWidth = 2.5 / R.cam.z; g.beginPath(); const wv = typeof folkWish === 'function' && folkWish(f), rr = wv && wv.r < 99 ? wv.r + 0.5 : 2.2; g.setLineDash([6 / R.cam.z, 4 / R.cam.z]); g.arc(cx, cy, TS * rr, 0, 7); g.stroke(); g.setLineDash([]); g.fillStyle = 'rgba(224,69,123,.07)'; g.fill(); } /* お願いの本当の範囲 */
     g.fillStyle = '#fff'; g.strokeStyle = f.met ? '#e0457b' : '#888'; g.lineWidth = 1.5 / R.cam.z * 2; g.beginPath(); g.arc(cx, cy - 6, 7.5, 0, 7); g.fill(); g.stroke();
     g.font = '10px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; g.fillText(f.met ? f.face : '❔', cx, cy - 5.5);
     if (f.met && f.wish) g.fillText('💬', cx + 8, cy - 13);
@@ -460,7 +465,7 @@ function drawFolks(g) { /* 住民：歩いているときは全員、ふだん�
 }
 function drawProps(g, x0, y0, x1, y1) {
   drawFolks(g);
-  if (!S.props || !S.props.length || R.cam.z < 0.9) return; const sz = Math.min(15, 6 + R.cam.z * 3);
+  if (!S.props || !S.props.length || R.cam.z < 0.9) return; const sz = Math.min(8.5, 5 + R.cam.z * 1.2); /* 家より小さく */
   g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${sz}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
   for (const p of S.props) { const x = p.i % W, y = (p.i / W) | 0; if (x < x0 - 1 || x > x1 + 1 || y < y0 - 1 || y > y1 + 1) continue; const cx = (x + 0.5) * TS, cy = (y + 0.5) * TS;
     if (p.t === 'lamp' && R.night) { const gr = g.createRadialGradient(cx, cy, 0, cx, cy, TS * 1.1); gr.addColorStop(0, 'rgba(255,214,120,.55)'); gr.addColorStop(1, 'rgba(255,214,120,0)'); g.fillStyle = gr; g.fillRect(cx - TS * 1.1, cy - TS * 1.1, TS * 2.2, TS * 2.2); }

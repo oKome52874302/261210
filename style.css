@@ -539,3 +539,14 @@ button.danger{background:#d93025;color:#fff;border-color:#d93025}.ttlink{backgro
   #ride{top:8px;bottom:auto;left:8px;transform:none;padding:4px 4px 4px 10px;gap:6px;max-width:min(560px,calc(100% - 16px))}#ride button{min-height:38px;padding:0 9px}#rideTxt{font-size:13px;line-height:1.3;min-width:9em}
 }
 @media (orientation:landscape) and (max-height:500px){#cfmTxt{min-width:15em;font-size:13px;line-height:1.35}}
+
+/* スマホ縦：チュートリアル・決定バー・電車・歩くの重なりを直す */
+@media (max-width:600px){
+  body.free #tut:not(.mini){top:auto}
+  #tut.mini{max-width:calc(100% - 16px)}#tut.mini b{white-space:normal;font-size:14px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  body.cfmtop #cfm{top:54px;bottom:auto}
+  #ride{left:8px;right:8px;transform:none;flex-wrap:wrap;gap:6px;padding:8px}#ride #rideTxt{flex:1 1 100%;font-size:13px;line-height:1.35}#ride button{flex:1 1 0;min-width:0;padding:0 6px;font-size:13px}
+  body.free #walkHud{top:54px}
+}
+body.pending #guide{display:none} /* 決定前はガイドを隠して重ならないように */
+@media (max-width:600px){body.walking #status{display:none}}

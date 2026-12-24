@@ -53,7 +53,7 @@ function folksTick() {
   for (const f of S.folks) {
     if (f.stage == null) f.stage = f.hearts || 0;
     if (!((S.zone[f.home] === 1 || S.zone[f.home] === 2) && S.lvl[f.home])) { const h = nearHome(f.home); if (h >= 0) { f.home = h; f.wish = f.wish ? { m: S.month } : null; /* 家がなくなったら近くへ引っ越す */
-      if (f.met && typeof pushVoice === 'function') pushVoice({ who: `${f.face} ${f.name}さん`, t: `${addressOf(h).replace(S.name + ' ', '')}に引っ越しました。これからもよろしくね！`, i: h, mood: '0', folk: f.id }); } }
+      if (f.met && typeof pushVoice === 'function') pushVoice({ who: `${f.face} ${f.name}さん`, t: `${addressOf(h).replace(S.name + ' ', '')}に引っ越しました。これからもよろしくね！`, i: h, mood: '0', folk: f.id });  if (f.met && f.wish && HOOK.toast) HOOK.toast(`${f.face} ${f.name}さんが引っ越しました`, 'お願いの場所が変わりました。地図のピンク色の円を見てください'); if (typeof R !== 'undefined' && R.folkMark != null && f.wish) R.folkMark = h; } }
     const w = folkWish(f); if (!w) continue;
     if (f.wish) { if (w.ok(f.home, w.r)) folkThanks(f, w); continue; }
     if (!f.met || f.stage >= (FOLK_STEPS[f.trait] || []).length) continue;
@@ -100,7 +100,7 @@ const STAMPS = [
 ];
 function stampsTick(silent) {
   if (S.mode !== 'free') return; S.stamps = S.stamps || {}; const got = [];
-  for (const s of STAMPS) if (!S.stamps[s.k]) { let ok = false; try { ok = s.ok(); } catch (e) { } if (ok) { S.stamps[s.k] = S.month; got.push(s); } }
+  for (const s of STAMPS) if (!S.stamps[s.k]) { let ok = false; try { ok = s.ok(); } catch (e) { } if (ok) { S.stamps[s.k] = S.month || 0.01; got.push(s); } }
   if (!silent) for (const s of got.slice(0, 2)) { if (HOOK.toast) HOOK.toast(`${s.ic} スタンプ「${s.n}」をもらいました`, `スタンプ帳 ${Object.keys(S.stamps).length}/${STAMPS.length}`); }
   return got;
 }

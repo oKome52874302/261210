@@ -111,16 +111,16 @@ function drawDetailLabels(g) {
   }
 }
 
-/* 縮尺バー（ナビ地図：1マス＝100m） */
+/* 縮尺バー（1マス＝50m：ゲーム全体で統一） */
 function drawScaleBar(g) {
-  if (!WEB() || R.walk) return; const pxPerM = R.cam.z * TS / 100; let m = 1000; for (const c of [20, 50, 100, 200, 500, 1000, 2000]) if (c * pxPerM >= 60) { m = c; break; }
+  if (!WEB() || R.walk) return; const pxPerM = R.cam.z * TS / 50; let m = 1000; for (const c of [20, 50, 100, 200, 500, 1000, 2000]) if (c * pxPerM >= 60) { m = c; break; }
   const sm = R.vw < 600 || R.vh < 500, w = m * pxPerM, x = sm ? 14 : R.vw / 2 - w / 2, y = R.vh - (sm ? 70 : 16), dk = R.dark;
   g.strokeStyle = dk ? '#e8eaed' : '#3c4043'; g.lineWidth = 2; g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x, y); g.lineTo(x + w, y); g.lineTo(x + w, y - 5); g.stroke();
   g.font = '600 11px "BIZ UDPGothic",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom'; g.fillStyle = dk ? '#e8eaed' : '#3c4043'; g.fillText(m >= 1000 ? m / 1000 + 'km' : m + 'm', x + w / 2, y - 3);
 }
 
 /* ---------- 街を歩く ---------- */
-const WALK_SPEED = 2.4; /* マス/秒（1マス＝100mの縮尺で、ゲームらしく速め） */
+const WALK_SPEED = 2.4; /* マス/秒（1マス＝50mの縮尺で、ゲームらしく速め） */
 function walkable(x, y) { const tx = Math.floor(x / TS), ty = Math.floor(y / TS); if (tx < 0 || ty < 0 || tx >= W || ty >= H) return false; const i = ty * W + tx; return !T.water[i] || S.road[i] > 0; }
 function walkSpawn(tx, ty) { /* タップした場所の近くの道路（なければ陸地）に降りる */
   let best = null, bd = 1e9;

@@ -572,11 +572,11 @@ function tick() {
   if (D.dirtyCov) rebuildCoverage();
   S.econ.phase += 6.283 / 96; S.econ.shock = (S.econ.shock || 0) * 0.97;
   S.econ.index = clamp(1 + 0.08 * Math.sin(S.econ.phase) + S.econ.shock, 0.7, 1.3);
-  const free = S.mode === 'free';
+  const free = S.mode === 'free'; D.preInc = true; /* この月の処理中の出来事は、表示上は進んだ後の月として記録 */
   recomputeTotals(); computeDemand(); computeFields(); grow(); recomputeTotals(); computeTraffic(); monthlyFinance(); if (free) { S.funds = 1e9; S.approval = 80; D.apParts = []; S.bonds = []; } else updateApproval();
   updateNeighbors(S.month % 12 === 11);
   ernd = monthRng(S.seed, S.month); if (!free) { disasters(); terrainHazards(); policyEvents(); neighborEvents(); investEvents(); }
-  S.month++;
+  S.month++; D.preInc = false;
   if (S.month % 12 === 0) { annualGrant(); const ys = S.yearStart || { pop: 0, funds: S.funds };
     for (const m of [1000, 3000, 5000, 10000, 20000, 30000, 50000, 100000]) if (ys.pop < m && D.tot.pop >= m) chron(`人口が${m.toLocaleString()}人を突破`);
     HOOK.year && HOOK.year(yearOf(S.month - 1), D.tot.pop - ys.pop, S.funds - ys.funds); S.yearStart = { pop: D.tot.pop, funds: S.funds }; }
@@ -668,7 +668,7 @@ function pathTileCost(tool, i) {
   if (D.facAt[i] >= 0) return null;
   const wtr = T.water[i];
   if (tool === 'levee') { if (wtr || S.road[i] || S.rail[i] || S.levee[i]) return S.levee[i] ? 0 : null; return (2000 * (1 + T.slopeP[i] / 40) + compensation(i)) * costMul('levee'); }
-  if (tool === 'rail' && S.rail[i]) return 0;
+  if (tool === 'rail' && S.rail[i]) return S.rail[i] === (RAIL_ELEV ? 2 : 1) ? 0 : null; /* 高架と地上の線路は交差できない（端でつなぐのはOK） */
   if (tool === 'road' && S.road[i]) return 0;
   if (tool === 'avenue' && S.road[i] === 2) return 0;
   if (S.levee[i]) return null;
@@ -720,7 +720,7 @@ function routePath(tool, x0, y0, x1, y1) {
 function planPath(tool, x0, y0, x1, y1, straight) {
   if (!straight && tool !== 'levee' && (x0 !== x1 || y0 !== y1)) { const r = routePath(tool, x0, y0, x1, y1); if (r) { let cost = 0; for (const [x, y] of r) cost += pathTileCost(tool, y * W + x); return { cells: r.map(([x, y]) => [x, y, true]), cost: Math.round(cost), ok: true, routed: true }; } }
   const pts = (straight === 'diag' ? diagPath : linePath)(x0, y0, x1, y1).filter(([x, y]) => x >= 0 && y >= 0 && x < W && y < H); let cost = 0, ok = pts.length > 0; const cells = [];
-  for (const [x, y] of pts) { const i = y * W + x; const c = pathTileCost(tool, i); if (c === null) { ok = false; cells.push([x, y, false]); } else { cost += c; cells.push([x, y, true]); } }
+  for (const [x, y] of pts) { const i = y * W + x; let c = pathTileCost(tool, i); if (c === null && tool === 'rail' && S.rail[i] && (pts[0][0] === x && pts[0][1] === y || pts[pts.length - 1][0] === x && pts[pts.length - 1][1] === y)) c = 0; /* 端は高さの違う線路にもつなげる（スロープ） */ if (c === null) { ok = false; cells.push([x, y, false]); } else { cost += c; cells.push([x, y, true]); } }
   return { cells, cost: Math.round(cost), ok };
 }
 function applyPath(tool, plan) {
@@ -731,7 +731,7 @@ function applyPath(tool, plan) {
     if (S.zone[i]) { S.zone[i] = 0; S.lvl[i] = 0; }
     if (S.deco[i] && DECO[S.deco[i]].on !== 'road') S.deco[i] = 0;
     S.cleared[i] = 1;
-    if (tool === 'road') { if (!S.road[i]) S.road[i] = 1; } else if (tool === 'avenue') S.road[i] = 2; else if (tool === 'rail') S.rail[i] = RAIL_ELEV ? 2 : (S.rail[i] || 1); else if (tool === 'levee') S.levee[i] = 1;
+    if (tool === 'road') { if (!S.road[i]) S.road[i] = 1; } else if (tool === 'avenue') S.road[i] = 2; else if (tool === 'rail') S.rail[i] = S.rail[i] || (RAIL_ELEV ? 2 : 1); else if (tool === 'levee') S.levee[i] = 1;
     if (T.water[i]) water = true; if (T.flood[i] > 0.4) flood = true; }
   D.dirtyNet = true; D.ver++;
   if (tool === 'rail' && typeof addRailLine === 'function') addRailLine(plan.cells.map(([x, y]) => y * W + x));
@@ -862,7 +862,7 @@ function applyBus(plan) {
   S.funds -= plan.cost; const no = (S.bus.reduce((m, r) => Math.max(m, r.no), 0) || 0) + 1;
   S.bus.push({ no, path: plan.path, stops: plan.stops, riders: 0 }); D.dirtyCov = true; D.ver++; HOOK.tip('bus'); chron(`バス${no}系統が開業`); return null;
 }
-function chron(t, ref) { if (!S.chron) S.chron = []; S.chron.push({ m: S.month, t, ...(ref || {}) }); if (S.chron.length > 300) S.chron.splice(1, 1); }
+function chron(t, ref) { if (!S.chron) S.chron = []; S.chron.push({ m: S.month + (D.preInc ? 1 : 0), t, ...(ref || {}) }); if (S.chron.length > 300) S.chron.splice(1, 1); }
 function chronText(c) { // 名前は表示する時点のものを使う（後から町名が変わっても食い違わない）
   let t = c.t; if (c.f) { const f = S.facs.find(g => g.id === c.f); t = t.replace('{f}', f ? facName(f) : (c.fn || FDEF[c.ft] && FDEF[c.ft].name || '施設')); }
   if (c.tw) { const tw = S.towns.find(x => x.id === c.tw); t = t.replace('{t}', tw ? townName(tw) : ''); } return t; }

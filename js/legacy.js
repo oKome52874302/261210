@@ -172,6 +172,8 @@ function genLegacy(seed, name, diff, want, size) {
   // 引き継ぎ時点を「いま」にする
   S.month = 0; S.hist = []; S.events = {}; S.chron = []; S.missions = {}; S.policy = {}; S.boost = {}; S.lowAp = 0; S.recalls = 0;
   for (const t of S.towns) t.born = 0; for (const n of S.neighbors) { n.justConn = false; n.everConn = !!n.conn; }
+  for (let it = 0, ch = true; ch && it < 40; it++) { ch = false; for (let i = 0; i < N; i++) { if (!S.road[i] || T.water[i] !== 2) continue; const x = i % W, y = (i / W) | 0; let d = 0; for (const [dx, dy] of DIRS) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < W && yy < H && S.road[yy * W + xx]) d++; } if (d <= 1) { S.road[i] = 0; ch = true; } } } /* 海に突き出た行き止まりの道は消す */
+  rebuildNetwork();
   S.funds = { easy: 400000, normal: 200000, hard: 80000 }[diff] || 200000; S.approval = 52; S.tut = -1; S.mode = 'legacy'; S.legacy = L.k;
   recomputeTotals(); computeDemand();
   { const hk = {}; for (const k of ['tip', 'toast', 'event']) { hk[k] = HOOK[k]; HOOK[k] = () => { }; } const f0 = S.funds; checkMissions(); S.funds = f0; for (const k in hk) HOOK[k] = hk[k]; } // 前の首長の時代に達成済みの目標は、補助金なしで済みにする
@@ -194,3 +196,11 @@ function legacyTick() {
 }
 function reqNow() { const q = S.req; if (!q || q.i >= q.list.length) return null; const R = REQS[q.list[q.i]], left = R.m - (S.month - q.start); return { R, left, n: q.i + 1, of: q.list.length }; }
 const leftText = m => m >= 12 ? `${Math.floor(m / 12)}年${m % 12 ? (m % 12) + 'か月' : ''}` : `${Math.max(0, m)}か月`;
+/* 自由モード：用意した街を先に「なじませて」おく。放っておくだけで人口が何倍にもなるのを防ぎ、自分が足したぶんだけ街が育つようにする */
+function settleFree(months = 48) {
+  const m0 = S.month, hk = { toast: HOOK.toast, event: HOOK.event, tip: HOOK.tip, lineOpen: HOOK.lineOpen };
+  HOOK.toast = () => { }; HOOK.event = () => { }; HOOK.tip = () => { }; HOOK.lineOpen = null; const g0 = S.gen; S.gen = true;
+  try { for (let m = 0; m < months; m++) { tick(); } } finally { Object.assign(HOOK, hk); S.gen = g0; }
+  S.month = m0; S.chron = []; S.voices = []; S.festN = {}; S.stamps = {}; S.hist = []; S.folks = []; S.walkKm = 0; S.poiSeen = null; S.poiNames = null; D.linesSeen = null;
+  recomputeTotals();
+}

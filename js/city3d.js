@@ -227,7 +227,7 @@ function buildCity3D(force) {
     if (q.n) { const wm = wmat(); wm.side = T3.DoubleSide; wm.opacity = 1; wm.transparent = false; const m = new T3.Mesh(q.geo(), wm); m.receiveShadow = true; g.add(m); } }
 
   // 道路・線路（真ん中の四角＋となりへの腕）
-  const girders = [], piers = [], tieQ = new Quads(), steelQ = new Quads(), roadQ = new Quads(), aveQ = new Quads(), lineQ = new Quads(), railQ = new Quads(), deckQ = new Quads(), decoQ = [new Quads(), new Quads(), new Quads()];
+  const arcades = [], girders = [], piers = [], tieQ = new Quads(), steelQ = new Quads(), roadQ = new Quads(), aveQ = new Quads(), lineQ = new Quads(), railQ = new Quads(), deckQ = new Quads(), decoQ = [new Quads(), new Quads(), new Quads()];
   const ELV3 = 0.14; /* 高架の高さ（14m） */
   const lift = i => T.water[i] ? Math.max(tileTop(i), 0) + 0.22 - tileTop(i) : 0.03; /* 橋は水面より上 */
   for (let i = 0; i < N; i++) {
@@ -236,24 +236,35 @@ function buildCity3D(force) {
       Q.arm(x, y, 0, 0, w, lift(i));
       for (const [dx, dy] of DIRS) { const j = (y + dy) * W + x + dx; if (x + dx < 0 || y + dy < 0 || x + dx >= W || y + dy >= H) continue; if (S.road[j]) { Q.arm(x, y, dx, dy, w, lift(i)); if (av && S.road[j] === 2) lineQ.arm(x, y, dx, dy, 0.025, lift(i) + 0.004); } }
       if (T.water[i]) deckQ.arm(x, y, 0, 0, w + 0.06, lift(i) - 0.03);
-      if (S.deco && S.deco[i] === 3) { decoQ[0].arm(x, y, 0, 0, 0.42, lift(i) + 0.16); for (const [dx, dy] of DIRS) { const j = (y + dy) * W + x + dx; if (x + dx >= 0 && y + dy >= 0 && x + dx < W && y + dy < H && S.deco[j] === 3) decoQ[0].arm(x, y, dx, dy, 0.42, lift(i) + 0.16); } } } /* アーケードの屋根をとなりとつなぐ */
-    if (S.rail[i]) { const rl = lift(i) + (S.rail[i] === 2 && !T.water[i] ? ELV3 : 0); if (S.rail[i] === 2 && !T.water[i]) { piers.push([x + 0.5, y + 0.5, tileTop(i), rl]); for (const [dx, dy] of DIRS) { const j = (y + dy) * W + x + dx; if (x + dx >= 0 && y + dy >= 0 && x + dx < W && y + dy < H && S.rail[j] === 2) girders.push([x + 0.5 + dx * 0.25, y + 0.5 + dy * 0.25, hAt(x + 0.5 + dx * 0.25, y + 0.5 + dy * 0.25) + rl - 0.045, dx ? 0.5 : 0.13, dx ? 0.13 : 0.5]); } girders.push([x + 0.5, y + 0.5, tileTop(i) + rl - 0.045, 0.13, 0.13]); } /* 橋脚は毎マス＋コンクリートの桁 */ const ds = [[0, 0], ...DIRS.filter(([dx, dy]) => { const j = (y + dy) * W + x + dx; return x + dx >= 0 && y + dy >= 0 && x + dx < W && y + dy < H && (S.rail[j] || (D.facAt[j] >= 0 && S.facs[D.facAt[j]] && S.facs[D.facAt[j]].t === 'station')); })];
-      for (const [dx, dy] of ds) { railQ.arm(x, y, dx, dy, 0.1, rl + 0.01); if (dx || dy) { for (const o of [-0.018, 0.018]) steelQ.armO(x, y, dx, dy, 0.006, rl + 0.016, o); /* 枕木 */ for (let k = 1; k <= 6; k++) { const t = k / 12, cx = x + 0.5 + dx * t, cz = y + 0.5 + dy * t, hw = 0.032, hd = 0.006; if (dx) tieQ.rect(cx - hd, cz - hw, cx + hd, cz + hw, rl + 0.013); else tieQ.rect(cx - hw, cz - hd, cx + hw, cz + hd, rl + 0.013); } } } }
+      if (S.deco && S.deco[i] === 3) { arcades.push(i); decoQ[0].arm(x, y, 0, 0, 0.42, lift(i) + 0.12); for (const [dx, dy] of DIRS) { const j = (y + dy) * W + x + dx; if (x + dx >= 0 && y + dy >= 0 && x + dx < W && y + dy < H && S.deco[j] === 3) decoQ[0].arm(x, y, dx, dy, 0.42, lift(i) + 0.12); } } } /* アーケードの屋根をとなりとつなぐ */
+    /* 線路は下でまとめて（なめらかな線で）描く */
     if (S.deco && S.deco[i] === 5) decoQ[1].quad(x, y, x, y + 1, x + 1, y + 1, x + 1, y, 0.02); /* 広場はすき間なく */
     else if (S.deco && S.deco[i] === 4) decoQ[1].rect(x + 0.08, y + 0.08, x + 0.92, y + 0.92, tileTop(i) + 0.02);
     if (S.deco && S.deco[i] === 6) decoQ[2].rect(x + 0.12, y + 0.12, x + 0.88, y + 0.88, tileTop(i) + 0.025);
+  }
+  { /* 線路：2Dと同じ「なめらかな線」に沿って、砂利・枕木・レール・高架の桁と橋脚を置く */
+    const liftR = (fx, fz) => { const i = Math.min(H - 1, Math.max(0, fz | 0)) * W + Math.min(W - 1, Math.max(0, fx | 0)); return lift(i) + (S.rail[i] === 2 && !T.water[i] ? ELV3 : 0); };
+    const chs = typeof netChains === 'function' ? netChains(i => S.rail[i] > 0, () => 0) : [];
+    for (const ch of chs) { const P = ch.t.length > 1 ? smoothPath(ch.t) : [[ch.t[0] % W + 0.5, ((ch.t[0] / W) | 0) + 0.5], [ch.t[0] % W + 0.6, ((ch.t[0] / W) | 0) + 0.5]]; let acc = 0, pierAcc = 0.5;
+      for (let k = 0; k + 1 < P.length; k++) { const [ax, az] = P[k], [bx, bz] = P[k + 1], L = Math.hypot(bx - ax, bz - az); if (L < 1e-4) continue; const n = Math.max(1, Math.ceil(L / 0.25)), dx = (bx - ax) / L, dz = (bz - az) / L, nx = -dz, nz = dx;
+        for (let s = 0; s < n; s++) { const t0 = s / n, t1 = (s + 1) / n, x0 = ax + (bx - ax) * t0, z0 = az + (bz - az) * t0, x1 = ax + (bx - ax) * t1, z1 = az + (bz - az) * t1, mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, rl = liftR(mx, mz), sl = L / n;
+          const band = (o, w, h, Q) => Q.quad(x0 + nx * (o - w), z0 + nz * (o - w), x0 + nx * (o + w), z0 + nz * (o + w), x1 + nx * (o + w), z1 + nz * (o + w), x1 + nx * (o - w), z1 + nz * (o - w), h);
+          band(0, 0.05, rl + 0.01, railQ); for (const o of [-0.018, 0.018]) band(o, 0.003, rl + 0.016, steelQ);
+          for (acc += sl; acc >= 0.08; acc -= 0.08) { const back = acc - 0.08, tx = x1 - dx * back, tz = z1 - dz * back, hw = 0.032, hd = 0.006; tieQ.quad(tx - nx * hw - dx * hd, tz - nz * hw - dz * hd, tx + nx * hw - dx * hd, tz + nz * hw - dz * hd, tx + nx * hw + dx * hd, tz + nz * hw + dz * hd, tx - nx * hw + dx * hd, tz - nz * hw + dz * hd, rl + 0.013); } /* 枕木は8cm（地図上）ごと */
+          const ci = Math.min(H - 1, mz | 0) * W + Math.min(W - 1, mx | 0); if (S.rail[ci] === 2 && !T.water[ci]) { girders.push([mx, mz, hAt(mx, mz) + rl - 0.045, sl + 0.01, 0.13, Math.atan2(dz, dx)]); pierAcc += sl; if (pierAcc >= 1) { pierAcc = 0; piers.push([mx, mz, hAt(mx, mz), rl]); } } } } }
   }
   const flat = (q, color, rough = 0.95, sh = true, em = 0) => { if (!q.n) return; const m = new T3.Mesh(q.geo(), new T3.MeshStandardMaterial({ color, emissive: em, roughness: rough, side: T3.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.receiveShadow = sh; g.add(m); return m; };
   flat(roadQ, night ? 0x3a3f48 : 0x6d7178, 0.95, true, night ? 0x2a2214 : 0); flat(aveQ, night ? 0x40444c : 0x5d6168, 0.95, true, night ? 0x3a2e18 : 0); /* 夜は街灯で道がほんのり明るい */ flat(lineQ, 0xf2d56b); flat(railQ, 0x6f655c); flat(tieQ, 0x4a3a2c); if (piers.length) { const im = new T3.InstancedMesh(new T3.BoxGeometry(0.07, 1, 0.07), new T3.MeshStandardMaterial({ color: 0xbfbab0, roughness: 0.9 }), piers.length), m4 = new T3.Matrix4(), q = new T3.Quaternion(), v = new T3.Vector3(), sc = new T3.Vector3();
     piers.forEach(([x, z, b, top], k) => { const hh = Math.max(0.02, top - 0.02); m4.compose(v.set(x - W / 2, b + hh / 2, z - H / 2), q, sc.set(1, hh, 1)); im.setMatrixAt(k, m4); }); im.castShadow = true; g.add(im); } /* 高架の橋脚 */
   if (girders.length) { const im = new T3.InstancedMesh(new T3.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new T3.MeshStandardMaterial({ color: 0xc9c4ba, roughness: 0.85 }), girders.length), m4 = new T3.Matrix4(), q = new T3.Quaternion(), v = new T3.Vector3(), sc = new T3.Vector3();
-    girders.forEach(([x, z, y, w, d], k) => { m4.compose(v.set(x - W / 2, y, z - H / 2), q, sc.set(w, 0.05, d)); im.setMatrixAt(k, m4); }); im.castShadow = true; im.receiveShadow = true; g.add(im); } /* 高架の桁：線路の下に厚みのある箱 */
+    const e3 = new T3.Euler(); girders.forEach(([x, z, y, w, d, a], k) => { e3.set(0, -(a || 0), 0); q.setFromEuler(e3); m4.compose(v.set(x - W / 2, y, z - H / 2), q, sc.set(w, 0.05, d)); im.setMatrixAt(k, m4); }); im.castShadow = true; im.receiveShadow = true; g.add(im); } /* 高架の桁：線路の下に厚みのある箱 */
   flat(steelQ, 0xc8ccd0, 0.4); flat(deckQ, 0x9a9890);
-  flat(decoQ[0], aut ? 0xd08a50 : 0xd65a5a, 0.7); flat(decoQ[1], 0xbfae8c); flat(decoQ[2], se === 'winter' ? 0xd9d2c6 : 0xe07aa0);
+  { const m = flat(decoQ[0], aut ? 0xf0c9a0 : 0xf2d2c8, 0.35); if (m) { m.material.transparent = true; m.material.opacity = 0.72; m.material.emissive = new T3.Color(night ? 0x6a4a20 : 0x000000); m.castShadow = true; } } /* アーケード：半透明の屋根 */ flat(decoQ[1], 0xbfae8c); flat(decoQ[2], se === 'winter' ? 0xd9d2c6 : 0xe07aa0);
 
   // 建物
   const pbox = [], pput = (x, z, w, d, h, color, base) => { const y = base ?? hAt(x, z); pbox.push([x, y, z, w, d, h, color]); return y + h; }; /* 窓のない箱（小物・コンテナ） */
-  const boxes = [], roofs = [], put = (x, z, w, d, h, color, rot = 0, base) => { const y = base ?? hAt(x, z); boxes.push([x, y, z, w, d, h, color, rot]); return y + h; };
+  for (const i of arcades) { const x = i % W, y = (i / W) | 0; for (const [u, v] of [[0.29, 0.29], [0.71, 0.29], [0.29, 0.71], [0.71, 0.71]]) pput(x + u, y + v, 0.018, 0.018, 0.12 + lift(i), 0x8a8f96); } /* アーケードの柱 */
+  const boxes = [], roofs = [], put = (x, z, w, d, h, color, rot = 0, base) => { const y = base ?? Math.min(hAt(x - w / 2, z - d / 2), hAt(x + w / 2, z - d / 2), hAt(x - w / 2, z + d / 2), hAt(x + w / 2, z + d / 2), hAt(x, z)); /* 坂でも浮かないように、いちばん低い角に合わせる */ boxes.push([x, y, z, w, d, h, color, rot]); return y + h; };
   const pal = { house: [0xf1ece2, 0xe8dcc8, 0xd9d4cc, 0xf4f0e8, 0xcfd8dc], roof: [0x8a3b32, 0x3f5568, 0x5d4a3c, 0x2f3438, 0x6b6f4a], apt: [0xeeeae2, 0xe3e6ea, 0xd8d2c6], shop: [0xf6e7d0, 0xf3d3c6, 0xe7eef3, 0xfaf3c8], off: [0xb9cde0, 0xcfd9e2, 0xa9bccc, 0xe2e4e6], ind: [0xb5b8b8, 0xc8c4b8, 0x9fa7ad] };
   const pick = a => a[Math.floor(rnd() * a.length)];
   const roofUnits = (cx, cz, w, top) => { const n = 1 + Math.floor(rnd() * 3); for (let k = 0; k < n; k++) pput(cx + (rnd() - 0.5) * w * 0.6, cz + (rnd() - 0.5) * w * 0.6, 0.04 + rnd() * 0.04, 0.03 + rnd() * 0.03, 0.02 + rnd() * 0.015, rnd() < 0.3 ? 0x8f969c : 0xc9ccce, top); }; /* 屋上の室外機・塔屋 */
@@ -329,7 +340,7 @@ function buildCity3D(force) {
       const jet = new T3.Mesh(new T3.ConeGeometry(0.03, 0.16, 10), new T3.MeshStandardMaterial({ color: 0xe8f6ff, transparent: true, opacity: 0.8 })); jet.position.set(x - W / 2, b + 0.13, z - H / 2); g.add(jet); } }
   // 木：森・公園・並木
   for (let i = 0; i < N; i++) { const x = i % W, y = (i / W) | 0;
-    if (T.forest[i] && !S.cleared[i] && !S.zone[i] && !S.road[i] && !S.rail[i] && !T.water[i] && D.facAt[i] < 0) { const n = C3.phone ? 2 : 3; for (let k = 0; k < n; k++) trees.push([x + 0.15 + rnd() * 0.7, y + 0.15 + rnd() * 0.7, 0.9 + rnd() * 0.7, 0]); }
+    if (T.forest[i] && !S.cleared[i] && !S.zone[i] && !S.road[i] && !S.rail[i] && !T.water[i] && D.facAt[i] < 0 && !DIRS.some(([dx, dy]) => { const xx = x + dx, yy = y + dy; return xx >= 0 && yy >= 0 && xx < W && yy < H && S.rail[yy * W + xx]; })) { /* 線路のすぐ横には木を植えない（車窓が見えるように） */ const n = C3.phone ? 2 : 3; for (let k = 0; k < n; k++) trees.push([x + 0.15 + rnd() * 0.7, y + 0.15 + rnd() * 0.7, 0.9 + rnd() * 0.7, 0]); }
     if (S.road[i] && S.deco && (S.deco[i] === 1 || S.deco[i] === 2)) { const hz = !S.road[i - 1] && !S.road[i + 1] ? 0 : 1; for (const s of [-1, 1]) trees.push(hz ? [x + 0.5, y + 0.5 + s * 0.36, 0.7, S.deco[i] === 2 ? 1 : 0] : [x + 0.5 + s * 0.36, y + 0.5, 0.7, S.deco[i] === 2 ? 1 : 0]); }
     if (S.zone[i] === 1 && S.lvl[i] && rnd() < 0.35) trees.push([x + 0.5 + (rnd() - 0.5) * 0.3, y + 0.5 + (rnd() - 0.5) * 0.3, 0.45, 0]);
   }
@@ -496,7 +507,7 @@ function setMode3(m) {
   const cam = C3.cam; cam.near = m === 'orbit' ? 0.05 : 0.004; cam.fov = m === 'orbit' ? 42 : 62; cam.updateProjectionMatrix(); C3.fogOn(m);
   if (m === 'walk') { // いま見ている場所のいちばん近い道に降りる
     let best = -1, bd = 1e9; const cx = C3.tx + W / 2, cz = C3.tz + H / 2;
-    for (let i = 0; i < N; i++) { if (!S.road[i] || T.water[i]) continue; const d = Math.hypot(i % W + 0.5 - cx, ((i / W) | 0) + 0.5 - cz); if (d < bd) { bd = d; best = i; } }
+    for (let i = 0; i < N; i++) { if (!S.road[i] || T.water[i]) continue; const x = i % W, y = (i / W) | 0, built = DIRS.some(([dx, dy]) => { const j = (y + dy) * W + x + dx; return x + dx >= 0 && y + dy >= 0 && x + dx < W && y + dy < H && S.zone[j] && S.lvl[j]; }), d = Math.hypot(x + 0.5 - cx, y + 0.5 - cz) + (built ? 0 : 8); if (d < bd) { bd = d; best = i; } } /* 家の並ぶ道を優先 */
     const i = best >= 0 ? best : ((cz | 0) * W + (cx | 0)); C3.wx = i % W + 0.5; C3.wz = ((i / W) | 0) + 0.5; C3.wh = -C3.yaw + Math.PI; C3.wp = 0; }
   if (m === 'ride') { const L = (C3.trains && C3.trains.lines[0]); C3.ride = { L, k: 0, view: 0 }; }
   const b = q3('#c3walk'); if (b) b.setAttribute('aria-pressed', m === 'walk' ? 'true' : 'false'); const r = q3('#c3ride'); if (r) r.setAttribute('aria-pressed', m === 'ride' ? 'true' : 'false');
