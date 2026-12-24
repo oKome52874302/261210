@@ -78,6 +78,7 @@ const TOOL_OV = { cityhall: 'site', well: 'gw', levee: 'flood', waterworks: 'gw'
 function setOverlay(k, user) { R.ov = k; if (user) U.userOv = k; $('#ovSel').value = k; const o = OVS[k];
   $('#legend').innerHTML = o.leg ? o.leg.map(([c, t]) => `<span class="lg"><i style="background:${c}"></i>${esc(t)}</span>`).join('') : o.ramp ? `<span>${o.lo()}</span><i style="background:linear-gradient(90deg,${o.ramp.map(c => c.length > 7 ? 'transparent' : c).join(',')})"></i><span>${o.hi()}</span>` : ''; R.dirty = true; }
 function setTool(id) {
+  if (C3.on && id !== 'inspect') close3D(); /* 道具を選んだら地図に戻る */
   if (R.follow) stopRide(); if (R.walk && id !== 'walk') stopWalk();
   if (U.pending) clearPending(true);
   U.tool = id; setOverlay(TOOL_OV[id] || U.userOv || 'none');
@@ -963,7 +964,7 @@ function help() {
 }
 
 /* ---------- ループ ---------- */
-function resize() { if ((R.walk && R.walk.fp) || (R.follow && R.follow.fp)) setTimeout(sizeV3, 0); const r = $('#mapwrap').getBoundingClientRect(); R.dpr = Math.min(2, devicePixelRatio || 1); R.vw = r.width; R.vh = r.height; R.cv.width = Math.round(r.width * R.dpr); R.cv.height = Math.round(r.height * R.dpr); clampCam(); R.dirty = true; }
+function resize() { if ((R.walk && R.walk.fp) || (R.follow && R.follow.fp)) setTimeout(sizeV3, 0); if (C3.on) setTimeout(size3D, 0); const r = $('#mapwrap').getBoundingClientRect(); R.dpr = Math.min(2, devicePixelRatio || 1); R.vw = r.width; R.vh = r.height; R.cv.width = Math.round(r.width * R.dpr); R.cv.height = Math.round(r.height * R.dpr); clampCam(); R.dirty = true; }
 function frame(now) {
   if (S && U.speed && !U.modalOpen && $('#title').hidden && now - U.last > SPEEDS[U.speed]) {
     U.last = now; tick(); R.dirty = true; renderTop(); checkLimit(); renderInbox();
@@ -972,7 +973,7 @@ function frame(now) {
   if (S) { const dtc = Math.min(100, now - (U.lastFrame || now)); U.lastFrame = now; if (U.speed && !U.modalOpen) R.tclock = (R.tclock || 0) + dtc;
     if (R.trains && U.speed && !U.modalOpen && now - (R.lastTrain || 0) > (R.follow ? 33 : 60)) { R.lastTrain = now; R.dirty = true; }
     if (R.follow) rideFrame(now); if (R.walk) walkFrame(now);
-    runEvents(); flushTips(now); if (U.tabsDirty) { U.tabsDirty = false; renderTabs(); } if (D.namesVer !== D.ver && now - (U.lastNames || 0) > 700) { U.lastNames = now; computeNames(); R.dirty = true; } if (R.dirty || R.anim) draw(); if (U.ver !== D.ver && now - (U.lastPanel || 0) > 500) { U.ver = D.ver; U.lastPanel = now; renderPanel(); renderGuide(); }
+    runEvents(); flushTips(now); if (U.tabsDirty) { U.tabsDirty = false; renderTabs(); } if (D.namesVer !== D.ver && now - (U.lastNames || 0) > 700) { U.lastNames = now; computeNames(); R.dirty = true; } if ((R.dirty || R.anim) && !C3.on) draw(); /* 3D の間は 2D の地図を描かない */ if (U.ver !== D.ver && now - (U.lastPanel || 0) > 500) { U.ver = D.ver; U.lastPanel = now; renderPanel(); renderGuide(); }
     if (now - (U.lastTut || 0) > 400) { U.lastTut = now; tutCheck(); renderTut(); } }
   requestAnimationFrame(frame);
 }
@@ -997,6 +998,17 @@ function boot(data) {
   const applyNight = () => { const b = $('#nightBtn'); b.setAttribute('aria-pressed', R.night ? 'true' : 'false'); b.textContent = R.night ? '☀️ 昼' : '🌙 夜'; b.classList.toggle('on', !!R.night); R.dirty = true; };
   try { R.night = localStorage.getItem('zk-night') === '1'; } catch (e) { } applyNight();
   $('#nightBtn').onclick = () => { R.night = !R.night; try { localStorage.setItem('zk-night', R.night ? '1' : '0'); } catch (e) { } applyNight(); };
+  /* 3D の街 */
+  const night3 = () => { const b = $('#c3night'); b.textContent = R.night ? '☀️ 昼' : '🌙 夜'; b.setAttribute('aria-pressed', R.night ? 'true' : 'false'); };
+  $('#btn3d').onclick = () => { if (R.walk) stopWalk(); if (R.follow) stopRide(); night3(); open3D(); };
+  $('#c3close').onclick = close3D; $('#c3rotL').onclick = () => { C3.yaw += Math.PI / 4; }; $('#c3rotR').onclick = () => { C3.yaw -= Math.PI / 4; };
+  $('#c3tilt').onclick = () => { C3.pitch = C3.pitch > 1.1 ? 0.55 : C3.pitch > 0.4 ? 1.35 : 0.72; };
+  $('#c3auto').onclick = () => { C3.auto = !C3.auto; updAuto(); };
+  $('#c3walk').onclick = () => setMode3(C3.mode === 'walk' ? 'orbit' : 'walk');
+  $('#c3ride').onclick = () => { if (C3.mode === 'ride') { C3.ride.k++; if (C3.ride.k >= C3.trains.lines.reduce((a, L) => a + trainCount(L), 0)) setMode3('orbit'); else { let k = C3.ride.k; for (const L of C3.trains.lines) { if (k < trainCount(L)) { C3.ride.L = L; C3.ride.k = k; C3.ride.ha = null; break; } k -= trainCount(L); } } } else setMode3('ride'); };
+  for (const b of document.querySelectorAll('#c3pad button')) { const k = b.dataset.h, on = e => { e.preventDefault(); C3.hold[k] = true; }, off = () => { C3.hold[k] = false; };
+    b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointerleave', off); b.addEventListener('pointercancel', off); }
+  $('#c3night').onclick = () => { R.night = !R.night; try { localStorage.setItem('zk-night', R.night ? '1' : '0'); } catch (e) { } applyNight(); night3(); };
   $('#rideOff').onclick = () => stopRide(); $('#rideFp').onclick = () => rideFp(!(R.follow && R.follow.fp)); $('#rideView').onclick = () => { if (!R.follow) return; R.follow.view = ((R.follow.view || 0) + 1) % 3; $('#rideView').textContent = ['前を見る', '左の窓', '右の窓'][R.follow.view]; U.v3At = 0; };
   $('#walkOff').onclick = () => stopWalk(); $('#walkFp').onclick = () => setFp(!(R.walk && R.walk.fp)); $('#walkNight').onclick = () => { R.night = !R.night; applyNight(); $('#walkNight').textContent = R.night ? '☀️ 昼' : '🌙 夜'; };
   { const v = $('#v3'); let lx = null; v.addEventListener('pointerdown', e => { lx = e.clientX; v.setPointerCapture(e.pointerId); }); v.addEventListener('pointermove', e => { if (lx == null || !R.walk) return; R.walk.a += (e.clientX - lx) * 0.006; lx = e.clientX; }); const up = () => { lx = null; }; v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up); } $('#walkSt').onclick = () => { if (U.walkStF) stationSign(U.walkStF.id); };

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ゼロからの街</title>
-<meta name="claude:search" content="白地図から一つの街を育てる都市計画シミュレーションゲーム。地形図のような地図に道路・鉄道・用途地域・公共施設を自由に配置し、隣接する市町と道路や協定で関係を築きながら人口と財政を伸ばす。地価・商圏（ハフモデル）・工業立地・浸水リスクなど地理学・経済学・商学の考え方がゲームの仕組みとTipsに組み込まれている。シムシティのような街づくりゲーム。">
+<meta name="claude:search" content="すでにある街を自由に描き足していく、のんびりした街づくりゲーム。道路・鉄道・住宅地・景観（桜並木や広場）を置くと、Googleマップ風の地図に町名やお店が自動で増えていく。季節や天気が移り、3Dで街を回して眺めたり、地上を歩いたり電車に乗ったりできる。空想地図・箱庭・シティビルダー。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=Overpass:wght@500;700;800&display=swap">
@@ -32,12 +32,19 @@
   <nav id="tools" aria-label="道具"></nav>
   <main id="mapwrap">
     <canvas id="map" aria-label="まちの地図"></canvas>
+    <div id="c3wrap" hidden><canvas id="c3" aria-label="3Dの街"></canvas><canvas id="c3lbl" aria-hidden="true"></canvas>
+      <p id="c3msg">3Dを準備しています…</p>
+      <div id="c3hud"><button id="c3close" class="primary">🗺 地図に戻る</button><button id="c3rotL" aria-label="左に回す">↺</button><button id="c3rotR" aria-label="右に回す">↻</button><button id="c3tilt" aria-label="真上から／斜めから">傾き</button><button id="c3auto" aria-pressed="false">自動で回る</button><button id="c3night" aria-pressed="false">🌙 夜</button><button id="c3walk" aria-pressed="false">🚶 地上に降りる</button><button id="c3ride" aria-pressed="false" hidden>🚃 電車に乗る</button></div>
+      <p id="c3info" aria-live="polite"></p>
+      <div id="c3pad"><button data-h="f" aria-label="前へ">▲</button><button data-h="l" aria-label="左を向く">◀</button><button data-h="b" aria-label="後ろへ">▼</button><button data-h="r" aria-label="右を向く">▶</button></div>
+      <p id="c3help">ドラッグで移動・右ドラッグ（2本指）で回転と傾き・ホイール（ピンチ）で拡大</p></div>
     <div id="ovBar">
       <label for="ovSel">地図表示</label>
       <select id="ovSel"></select>
       <div id="legend"></div>
       <button id="styleBtn" aria-label="地図のスタイルを切り替える">地形図にする</button>
       <button id="nightBtn" aria-pressed="false" aria-label="夜景に切り替える">🌙 夜</button>
+      <button id="btn3d" class="b3d" aria-label="3Dで見る">🏙 3D</button>
     </div>
     <div id="guide" hidden></div>
     <div id="tut" hidden role="dialog" aria-live="polite"></div>
@@ -92,6 +99,7 @@
 <script src="js/detail.js"></script>
 <script src="js/life.js"></script>
 <script src="js/view3d.js"></script>
+<script src="js/city3d.js"></script>
 <script src="js/render.js"></script>
 <script src="js/ui.js"></script>
 </body>
