@@ -51,6 +51,17 @@ const DECO = [null,
   { name: '広場', glyph: '▦', cost: 400, on: 'land', desc: '石畳の広場。大きめに置くと噴水ができる。' },
   { name: '花壇', glyph: '✿', cost: 150, on: 'land', desc: '花でいっぱいの花壇。' },
 ];
+/* 小物：タップで1マスに1つ置く（もう一度タップで片づける）。見た目だけ */
+const PROPS = {
+  bench: { name: 'ベンチ', glyph: '🪑', desc: '公園や道ばたに。歩いている住民が座ります。' },
+  lamp: { name: '街灯', glyph: '💡', desc: '夜にあかりがともります。' },
+  statue: { name: '銅像', glyph: '🗿', desc: '街の名所に。名前を付けられます。' },
+  vending: { name: '自販機', glyph: '🥤', desc: '道ばたの自動販売機。' },
+  clock: { name: '時計台', glyph: '🕰️', desc: '広場や駅前のシンボルに。' },
+  torii: { name: '鳥居', glyph: '⛩️', desc: '小さな神社の入口。' },
+  post: { name: 'ポスト', glyph: '📮', desc: '赤い郵便ポスト。' },
+  bigtree: { name: '大きな木', glyph: '🌳', desc: '街のシンボルツリー。季節で色が変わります。' },
+};
 const TOOLS = [
   { g: '操作', id: 'inspect', name: '調べる', glyph: '?', kind: 'inspect', desc: 'マスの情報を見る。ドラッグで地図を動かす。' },
   { g: '操作', id: 'walk', name: '歩く', glyph: '歩', kind: 'walk', desc: '地図をタップした場所に降りて、街を歩けます。行きたい場所をタップするか、矢印キー・WASD・画面の十字ボタンで歩きます。' },
@@ -67,6 +78,7 @@ const TOOLS = [
   ...['station', 'michinoeki', 'port', 'solar', 'thermal'].map(k => ({ g: '交通・産業', id: k, fac: k, name: FDEF[k].name, kind: 'place', desc: FDEF[k].desc })),
   ...['ic', 'stadium'].map(k => ({ g: '大型事業', id: k, fac: k, name: FDEF[k].name, kind: 'place', desc: FDEF[k].desc })),
   ...DECO.slice(1).map((d, k) => ({ g: '景観', id: 'deco' + (k + 1), deco: k + 1, name: d.name, glyph: d.glyph, kind: 'deco', cost: d.cost, desc: d.desc })),
+  ...Object.entries(PROPS).map(([k, d]) => ({ g: '小物', id: 'p_' + k, prop: k, name: d.name, glyph: d.glyph, kind: 'prop', desc: d.desc + 'タップで置く・もう一度タップで片づける。お金はかからない。' })),
 ];
 
 // 隣接市町（架空）

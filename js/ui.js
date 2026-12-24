@@ -133,6 +133,7 @@ function bindInput() {
     if (t.kind === 'inspect') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) { U.inspect = ty * W + tx; R.sel = U.inspect; if (tutOn() && isPhone() && TUT[S.tut].tool && TUT[S.tut].tool !== 'inspect') { hoverInfo(U.inspect); const my = U.stId = (U.stId || 0) + 1; setTimeout(() => { if (U.stId === my) setStatus(''); }, 2500); R.dirty = true; return; } openSide(); U.tab = 'ov'; renderTabs(); renderPanel(true); R.dirty = true; } return; }
     if (dr.pan) return;
     if (t.kind === 'pin') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) pinDialog(ty * W + tx); return; }
+    if (t.kind === 'prop') { if (tx >= 0 && ty >= 0 && tx < W && ty < H) placeProp(t.prop, ty * W + tx); return; }
     if (t.kind === 'rect' && !t.zone && !dr.moved && tx >= 0 && ty >= 0 && tx < W && ty < H) { const pl = planTapRemove(tx, ty); if (pl) { if (U.quick) commit(t, tx, ty, tx, ty, pl); else setPending(t, tx, ty, tx, ty, pl); return; } }
     if (U.quick) { commit(t, dr.tx, dr.ty, ex, ey); return; }
     setPending(t, dr.tx, dr.ty, ex, ey);
@@ -183,6 +184,28 @@ function updatePreview(x0, y0, x1, y1) {
 }
 /* 線路：地図の端から2マス以内で離したら、端まで延ばす（隣町と直通しやすく） */
 function snapEdge(id, x, y) { if (id !== 'rail') return [x, y]; if (x <= 2) x = 0; else if (x >= W - 3) x = W - 1; if (y <= 2) y = 0; return [x, y]; }
+/* 小物を置く・片づける */
+function placeProp(k, i) {
+  if (!S.props) S.props = []; const cur = S.props.find(p => p.i === i);
+  if (cur && cur.t === k) { S.props = S.props.filter(p => p !== cur); setStatus(`${PROPS[k].name}を片づけました`); R.dirty = true; D.ver++; return; }
+  const fk = D.facAt[i], why = T.water[i] && !S.road[i] ? '水の上には置けません' : fk >= 0 && !['park', 'bigpark', 'station', 'cityhall', 'michinoeki'].includes(S.facs[fk].t) ? '施設の上には置けません' : S.zone[i] && S.lvl[i] && S.zone[i] !== 6 ? '建物の上には置けません（道路や広場・公園・空き地に）' : S.rail[i] && !S.road[i] ? '線路の上には置けません' : null;
+  if (why) { setStatus(`<span class="warn">${why}</span>`); return; }
+  if (cur) cur.t = k; else S.props.push({ i, t: k }); R.dirty = true; D.ver++;
+  setStatus(`<b>${PROPS[k].glyph} ${PROPS[k].name}</b>を置きました（もう一度タップで片づける）`); if (k === 'statue' && !cur) setTimeout(() => renameDialog('pr' + i, (S.names && S.names['pr' + i]) || addressOf(i).replace(/^.*?\s/, '').replace(/[一二三四五六七八九十]+丁目$/, '') + 'の像'), 200);
+}
+/* 住民と話す */
+function folkDialog(f) {
+  const tr = FOLK_TRAIT[f.trait], first = !f.met; f.met = true; if (first && !f.wish && !tr.ok(f.home, tr.r)) f.wish = { m: S.month };
+  const tool = TOOLS.find(t => t.id === tr.tool), hearts = '♥'.repeat(f.hearts) + '♡'.repeat(5 - f.hearts);
+  const body = f.wish ? `<p class="fwish">💬 「${esc(tr.wish)}」</p><p class="mute">${esc(f.name.split(' ')[0])}さんの家のまわり（${tr.r}マス以内）に${esc(tool ? tool.name : '')}があると、お願いがかないます。</p>`
+    : f.thanks && S.month - f.thanks < 24 ? `<p class="fwish">😊 「${esc(vThanks(f))}」</p>` : `<p class="fwish">「${esc(S.name)}、いい町になってきましたね」</p>`;
+  modal(`<div class="folkhead"><span class="fface" aria-hidden="true">${f.face}</span><div><h2>${esc(f.name)}さん</h2><p class="mute">${esc(tr.n)}・${esc(addressOf(f.home))}<br>なかよし度 <b class="hearts" aria-label="なかよし度 ${f.hearts}/5">${hearts}</b></p></div></div>
+    <p class="fsay">「${esc(folkHello(f))}」</p>${body}
+    <div class="choices">${f.wish && tool ? `<button class="primary" id="fGo">${esc(tool.name)}を選ぶ</button>` : ''}<button ${f.wish ? '' : 'class="primary"'} data-close>またね</button></div>`, el => {
+    const g = el.querySelector('#fGo'); if (g) g.onclick = () => { closeModal(); if (R.walk) stopWalk(); setTool(tool.id); centerOn(f.home % W + 0.5, ((f.home / W) | 0) + 0.5, Math.max(R.cam.z, 2.4)); R.folkMark = f.home; R.dirty = true; };
+  });
+  renderPanel(true);
+}
 function nearRoad(x, y, r) { for (let yy = y - r; yy <= y + r; yy++) for (let xx = x - r; xx <= x + r; xx++) { if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; if (Math.abs(xx - x) + Math.abs(yy - y) <= r && S.road[yy * W + xx]) return true; } return false; }
 function nearRoadRect(x, y, w, h) { for (let yy = y - 2; yy < y + h + 2; yy++) for (let xx = x - 2; xx < x + w + 2; xx++) if (xx >= 0 && yy >= 0 && xx < W && yy < H && S.road[yy * W + xx]) return true; return false; }
 /* ---------- 取り消し ---------- */
@@ -467,10 +490,11 @@ function trainFrame(c, view, col) { /* 車内の窓わく */ const g = c.getCont
 function drawMini() { /* 目線モードの左下に、まわりの地図を丸く */ const c = $('#v3'), g = c.getContext('2d'), d = R.dpr || 1, r = (isPhone() ? 54 : 70) * d, cx = 14 * d + r, cy = c.height - 14 * d - r, src = R.cv, s = 300 * d;
   g.save(); g.beginPath(); g.arc(cx, cy, r, 0, 7); g.clip(); g.drawImage(src, src.width / 2 - s / 2, src.height / 2 - s / 2, s, s, cx - r, cy - r, r * 2, r * 2); g.restore(); g.strokeStyle = '#fff'; g.lineWidth = 3 * d; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke(); }
 function walkHud(force) {
-  const w = R.walk; if (!w) return; const o = walkInfo(), km = w.dist / TS * 0.1;
+  const w = R.walk; if (!w) return; const o = walkInfo(), km = w.dist / TS * 0.1; S.walkKm = (S.walkKm || 0) + Math.max(0, km - (w.kmSeen || 0)); w.kmSeen = km;
   const near = o.near ? `<br><span class="wnear">${{ conv: '🏪', sup: '🛒', bank: '🏦', gas: '⛽', rest: '🍴', post: '📮', temple: '🛕', shrine: '⛩️' }[o.near.type] || '📍'} ${esc(o.near.name)} の前</span>` : '';
   const txt = `<b>📍 ${esc(o.addr)}</b><br><span>${esc(o.what)}</span>${near}${o.st ? `<br><span class="wnear">🚉 ${esc(facName(o.st))}</span>` : ''}<small>歩いた距離 ${km < 1 ? Math.round(km * 1000) + 'm' : km.toFixed(1) + 'km'}</small>`;
   if (txt !== U.walkTxt || force) { U.walkTxt = txt; $('#walkTxt').innerHTML = txt; const sb = $('#walkSt'); sb.hidden = !o.st; U.walkStF = o.st; }
+  { const f = S.mode === 'free' && typeof folkNear === 'function' ? folkNear(w.x / TS, w.y / TS) : null, b = $('#walkFolk'); if (f !== U.walkFolkF) { U.walkFolkF = f; b.hidden = !f; if (f) b.textContent = `👋 ${f.name.split(' ')[0]}さんと話す`; } }
 }
 function rideFp(on) { if (!R.follow) return; R.follow.fp = on; $('#v3').hidden = !on; document.body.classList.toggle('fp', on); $('#rideFp').textContent = on ? '🗺 地図' : '👁 車窓'; $('#rideView').hidden = !on; if (on) { R.follow.view = R.follow.view || 0; $('#rideView').textContent = ['前を見る', '左の窓', '右の窓'][R.follow.view]; sizeV3(); if (R.cam.z < 3) centerOn(R.cam.x / TS + R.vw / R.cam.z / TS / 2, R.cam.y / TS + R.vh / R.cam.z / TS / 2, 3); } U.v3At = 0; R.dirty = true; }
 function stopRide() { if (R.follow && R.follow.fp) rideFp(false); R.follow = null; $('#ride').hidden = true; document.body.classList.remove('riding'); R.dirty = true; }
@@ -601,6 +625,12 @@ function panelOverview() {
     <div class="stat"><span>働く場所</span><b class="num">${fmtN(t.jobs)}人</b><small>お店・会社・工場</small></div>
     <div class="stat"><span>駅</span><b class="num">${S.facs.filter(q => q.t === 'station').length}</b><small>鉄道 ${(D.lines || []).length}路線</small></div>
     <div class="stat"><span>お店など</span><b class="num">${(D.poi || []).length}</b><small>景観 ${S.deco ? S.deco.reduce((a, v) => a + (v ? 1 : 0), 0) : 0}マス</small></div></div>`;
+    { const fs = (S.folks || []).filter(f => f.met); const unmet = (S.folks || []).length - fs.length;
+      h += `<h3>知り合いの住民</h3>` + (fs.length ? `<ul class="folks">${fs.map(f => `<li><span class="fface" aria-hidden="true">${f.face}</span><span><b>${esc(f.name)}さん</b> <small class="hearts">${'♥'.repeat(f.hearts)}${'♡'.repeat(5 - f.hearts)}</small><br><small>${f.wish ? '💬 ' + esc(FOLK_TRAIT[f.trait].wish) : esc(FOLK_TRAIT[f.trait].n)}</small></span><button data-folk="${f.id}">会いに行く</button></li>`).join('')}</ul>` : '')
+        + (unmet > 0 ? `<p class="locked">「歩く」で住宅地を歩くと、住民に出会えます（あと${unmet}人）。${fs.length ? '' : '住民の家のそばで「👋 話す」ボタンが出ます。'}</p>` : ''); }
+    if (typeof STAMPS !== 'undefined') { S.stamps = S.stamps || {}; const nGot = STAMPS.filter(s => S.stamps[s.k]).length, nx = stampNext();
+      h += `<h3>まちのスタンプ帳 <small class="mute">${nGot}/${STAMPS.length}</small></h3><div class="stamps">${STAMPS.map(s => S.stamps[s.k] ? `<div class="stamp got" title="${esc(s.n)}（${yearOf(S.stamps[s.k])}年）"><span aria-hidden="true">${s.ic}</span><small>${esc(s.n)}</small></div>` : `<div class="stamp" title="${esc(s.h)}"><span aria-hidden="true">？</span><small>${esc(s.n)}</small></div>`).join('')}</div>`
+        + (nx ? `<p class="mute">つぎのおすすめ：<b>${nx.ic} ${esc(nx.n)}</b> — ${esc(nx.h)}</p>` : '<p>🎉 スタンプを全部集めました！</p>'); }
     h += `<h3>推移</h3>${spark('pop', '#3a9d4a', '人口（最近10年）')}`; if (!S.hist.length) h += '<p class="locked">時間が進むとグラフが出ます。</p>';
     return h + `<p class="locked">マスをタップ（クリック）すると、ここに詳しい情報が出ます。</p>`; }
   h += `<h3>需要</h3>${DEMAND_KEYS.map(([k, n]) => meter(n, D.dem[k])).join('')}`;
@@ -701,6 +731,7 @@ function bindPanel(el) {
   el.querySelectorAll('[data-sign]').forEach(x => x.onclick = () => stationSign(+x.dataset.sign));
   el.querySelectorAll('[data-pin]').forEach(x => x.onclick = () => pinDialog(+x.dataset.pin));
   el.querySelectorAll('[data-line]').forEach(x => x.onclick = () => lineMap(+x.dataset.line));
+  el.querySelectorAll('[data-folk]').forEach(x => x.onclick = () => { const f = S.folks.find(q => q.id === +x.dataset.folk); if (!f) return; if (isPhone()) closeSide(); setTool('walk'); startWalk(f.home % W, (f.home / W) | 0); });
   el.querySelectorAll('[data-ridel]').forEach(x => x.onclick = () => { if (R.walk) stopWalk(); if (isPhone()) closeSide(); startRide({ id: +x.dataset.ridel, k: 0 }); rideFp(true); });
   el.querySelectorAll('[data-route]').forEach(x => x.onclick = () => routeMap(+x.dataset.route));
   el.querySelectorAll('[data-rn]').forEach(x => x.onclick = () => renameDialog(x.dataset.rn, x.dataset.cur));
@@ -853,7 +884,7 @@ function titleScreen() {
   el.hidden = false;
 }
 function fitZoom() { return Math.min(R.vw / (W * TS), R.vh / (H * TS)); }
-function afterLoad() { document.body.classList.toggle('free', S.mode === 'free'); setTutSet(); U.inbox = []; renderInbox(); D.linesSeen = null; computeNames(); buildTerrain(); R.dirty = true; U.prevPop = D.tot.pop; renderTop(); renderPanel(true); const g = $('#guide'); g.dataset.k = ''; renderGuide(); }
+function afterLoad() { document.body.classList.toggle('free', S.mode === 'free'); if (S.mode === 'free' && typeof ensureFolks === 'function') { rebuildNetwork(); ensureFolks(); stampsTick(true); } setTutSet(); U.inbox = []; renderInbox(); D.linesSeen = null; computeNames(); buildTerrain(); R.dirty = true; U.prevPop = D.tot.pop; renderTop(); renderPanel(true); const g = $('#guide'); g.dataset.k = ''; renderGuide(); }
 function save(silent) { try { localStorage.setItem(U.saveKey, JSON.stringify(serialize())); if (!silent) toast('保存しました', 'このブラウザに保存されます。'); } catch (e) { if (!silent) toast('保存できませんでした', 'このブラウザでは保存が使えないようです。'); } }
 function loadSaved() { try { const s = localStorage.getItem(U.saveKey); if (!s) return false; deserialize(JSON.parse(s)); U.undo = []; updUndo(); afterLoad(); centerOnHall(); return true; } catch (e) { return false; } }
 function centerOnHall() { const h = S.facs.find(f => f.t === 'cityhall'); if (h) centerOn(h.x + 1, h.y + 1, Math.max(1, fitZoom() * 1.6)); else centerOn(W / 2, H / 2, fitZoom() * 1.4); }
@@ -1033,7 +1064,7 @@ function boot(data) {
   $('#c3night').onclick = () => { R.night = !R.night; try { localStorage.setItem('zk-night', R.night ? '1' : '0'); } catch (e) { } applyNight(); night3(); };
   $('#rideOff').onclick = () => stopRide(); $('#rideFp').onclick = () => rideFp(!(R.follow && R.follow.fp)); $('#rideView').onclick = () => { if (!R.follow) return; R.follow.view = ((R.follow.view || 0) + 1) % 3; $('#rideView').textContent = ['前を見る', '左の窓', '右の窓'][R.follow.view]; U.v3At = 0; };
   $('#walkOff').onclick = () => stopWalk(); $('#walkFp').onclick = () => setFp(!(R.walk && R.walk.fp)); $('#walkNight').onclick = () => { R.night = !R.night; applyNight(); $('#walkNight').textContent = R.night ? '☀️ 昼' : '🌙 夜'; };
-  { const v = $('#v3'); let lx = null; v.addEventListener('pointerdown', e => { lx = e.clientX; v.setPointerCapture(e.pointerId); }); v.addEventListener('pointermove', e => { if (lx == null || !R.walk) return; R.walk.a += (e.clientX - lx) * 0.006; lx = e.clientX; }); const up = () => { lx = null; }; v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up); } $('#walkSt').onclick = () => { if (U.walkStF) stationSign(U.walkStF.id); };
+  { const v = $('#v3'); let lx = null; v.addEventListener('pointerdown', e => { lx = e.clientX; v.setPointerCapture(e.pointerId); }); v.addEventListener('pointermove', e => { if (lx == null || !R.walk) return; R.walk.a += (e.clientX - lx) * 0.006; lx = e.clientX; }); const up = () => { lx = null; }; v.addEventListener('pointerup', up); v.addEventListener('pointercancel', up); } $('#walkFolk').onclick = () => { if (U.walkFolkF) folkDialog(U.walkFolkF); }; $('#walkSt').onclick = () => { if (U.walkStF) stationSign(U.walkStF.id); };
   document.querySelectorAll('#walkPad [data-wd]').forEach(b => { const d = b.dataset.wd.split(',').map(Number);
     b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); U.padDir = d; });
     const end = () => { if (U.padDir === d) U.padDir = null; }; b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('lostpointercapture', end); });

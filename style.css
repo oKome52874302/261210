@@ -523,3 +523,8 @@ body.c3walk #c3rotL,body.c3walk #c3rotR,body.c3walk #c3tilt,body.c3walk #c3auto,
 #elevBtn{position:absolute;right:68px;bottom:56px;font-size:13px;background:var(--panel)}#elevBtn[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 @media (max-width:900px) and (orientation:portrait){#elevBtn{top:64px;bottom:auto;right:auto;left:160px}body.free #routeBtn{top:100px}body.free #elevBtn{top:100px}}
 @media (orientation:landscape) and (max-height:500px){#elevBtn{right:60px;bottom:52px}}
+.folkhead{display:flex;gap:12px;align-items:center}.folkhead h2{margin:0}.fface{font-size:40px;line-height:1;flex:none}
+.fsay{font-size:16px;margin:10px 0}.fwish{background:var(--chip);border-radius:12px;padding:10px 12px;font-size:15px;margin:8px 0}.hearts{color:#e0457b;letter-spacing:1px}
+.folks{list-style:none;padding:0;margin:6px 0}.folks li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}.folks li>span:nth-child(2){flex:1;min-width:0}.folks .fface{font-size:26px}.folks button{min-height:40px;font-size:13px;flex:none}
+.stamps{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;margin:6px 0}.stamp{border:1.5px dashed var(--line);border-radius:12px;padding:6px 2px;text-align:center;opacity:.55}.stamp span{display:block;font-size:22px;line-height:1.2}.stamp small{font-size:10px;line-height:1.2;display:block}
+.stamp.got{opacity:1;border:2px solid #e0457b;background:color-mix(in srgb,#e0457b 8%,transparent);transform:rotate(-3deg)}.stamp.got:nth-child(2n){transform:rotate(2deg)}

@@ -23,7 +23,7 @@ function newState(seed, name, funds, diff, theme) {
     v: 1, seed, name, month: 0, funds: funds ?? DIFF[diff || 'normal'].funds, diff: diff || 'normal', yearStart: { pop: 0, funds: funds ?? DIFF[diff || 'normal'].funds }, rates: { res: 6, prop: 1.4, corp: 6 },
     road: new Uint8Array(N), rail: new Uint8Array(N), zone: new Uint8Array(N), lvl: new Uint8Array(N), levee: new Uint8Array(N), cleared: new Uint8Array(N), deco: new Uint8Array(N),
     facs: [], bonds: [], neighbors: NEIGHBOR_TPL.map(n => ({ ...n })), agree: {}, tips: {}, missions: {}, hist: [], log: [], events: {},
-    econ: { phase: rnd() * 6.28, index: 1 }, born: new Uint16Array(N), towns: [], names: {}, bus: [], chron: [], pins: [], theme: theme || 'free', approval: 60, grant: 0, streak: 0, lowAp: 0, promise: null, boost: {}, fid: 1,
+    econ: { phase: rnd() * 6.28, index: 1 }, born: new Uint16Array(N), towns: [], names: {}, bus: [], chron: [], pins: [], props: [], theme: theme || 'free', approval: 60, grant: 0, streak: 0, lowAp: 0, promise: null, boost: {}, fid: 1,
   };
   placeStubs();
   if (S.theme === 'ind') S.boost.factory = 300;
@@ -585,7 +585,7 @@ function tick() {
     HOOK.event({ urgent: true, title: '🎉 市になる条件がそろいました', body: `人口が3万人を超え、「市制施行」ができるようになりました。${nn}になると、役場は市役所になり、住民の誇りも高まります（支持率+5）。`, tip: null,
       choices: [{ t: `「${nn}」になる`, fx: () => { const old = S.name; S.name = nn; S.isCity = 1; S.approval = Math.min(100, S.approval + 5); chron(`市制施行：${old}が${nn}になる`); D.ver++; if (D.fnc) D.fnc.clear(); } }, { t: '町のままでいる', fx: () => { S.isCity = 1; } }] }); } }
   if (D.util.wasteSoon && !S.events.warnGomi) { S.events.warnGomi = 1; HOOK.toast('もうすぐごみが処理しきれなくなります', '人口2,000人を超えると、ごみ処理が足りないと支持率と地価が下がります。清掃工場か、潮見市との広域ごみ処理の協定を準備しましょう。'); }
-  if (!free) checkMissions(); tipTriggers(); if (typeof legacyTick === 'function') legacyTick(); if (typeof lifeTick === 'function') lifeTick(); if (typeof voicesTick === 'function') voicesTick();
+  if (!free) checkMissions(); tipTriggers(); if (typeof legacyTick === 'function') legacyTick(); if (typeof lifeTick === 'function') lifeTick(); if (typeof folksTick === 'function') { folksTick(); stampsTick(); } if (typeof voicesTick === 'function') voicesTick();
   S.hist.push({ m: S.month, pop: D.tot.pop, net: Math.round(D.fin.net), funds: Math.round(S.funds), jobs: D.tot.jobs }); if (S.hist.length > 600) S.hist.shift();
   if (!free && S.approval < 20 && D.tot.pop > 500) { S.lowAp++; if (S.lowAp === 6) HOOK.tip('recall'); if (S.lowAp >= 12) { S.lowAp = 0; S.recalls = (S.recalls || 0) + 1; S.approval = 45; chron('リコールが成立し、首長が交代');
     const msg = `支持率20%未満が1年続き、住民投票で解職が決まりました。新しい首長のもとで支持率は45%から再スタートしますが、${S.diff === 'easy' ? '「かんたん」なので総合点は減りません' : `総合点から${fmtN0(RECALL_PENALTY)}点が引かれます`}（${S.recalls}回目）。`;
@@ -778,7 +778,7 @@ function applyDeco(k, plan) {
 function planBulldoze(x0, y0, x1, y1) {
   const cells = []; let cost = 0, n = 0; const fs = new Set();
   for (const [x, y] of rectCells(x0, y0, x1, y1)) { const i = y * W + x; const st = S.neighbors.some(nb => nb.stub && nb.stub.includes(i));
-    const has = !st && (S.road[i] || S.rail[i] || S.zone[i] || S.levee[i] || S.deco[i] || D.facAt[i] >= 0);
+    const has = !st && (S.road[i] || S.rail[i] || S.zone[i] || S.levee[i] || S.deco[i] || D.facAt[i] >= 0 || (S.props && S.props.some(p => p.i === i)));
     if (has) { n++; cost += 100 + (S.lvl[i] ? ZDEF[S.zone[i]].val[S.lvl[i]] * 0.1 : 0); if (D.facAt[i] >= 0) fs.add(D.facAt[i]); }
     cells.push([x, y, has]); }
   return { cells, cost: Math.round(cost), ok: n > 0, n, fs, del: true };
@@ -804,6 +804,7 @@ function applyBulldoze(plan) {
   S.funds -= plan.cost;
   for (const [x, y, ok] of plan.cells) if (ok) { const i = y * W + x; S.deco[i] = 0; if (plan.only) { S[plan.only][i] = 0; continue; } S.road[i] = 0; S.rail[i] = 0; S.zone[i] = 0; S.lvl[i] = 0; S.levee[i] = 0; }
   if (plan.fs.size) { S.facs = S.facs.filter((f, k) => !plan.fs.has(k)); rebuildFacAt(); }
+  if (S.props && S.props.length && !plan.only) { const gone = new Set(plan.cells.filter(c => c[2]).map(([x, y]) => y * W + x)); S.props = S.props.filter(p => !gone.has(p.i)); }
   D.dirtyNet = true; D.dirtyCov = true; D.ver++; return null;
 }
 function checkFac(type, x, y) {
@@ -880,7 +881,7 @@ const ARR = ['road', 'rail', 'zone', 'lvl', 'levee', 'cleared', 'deco'];
 function serialize() { const o = { ...S }; for (const k of ARR) o[k] = rle(S[k]); o.born = rle(S.born); o.facs = S.facs.map(f => ({ t: f.t, x: f.x, y: f.y, id: f.id })); return o; }
 function deserialize(o) {
   T = genTerrain(o.seed); S = { ...o }; for (const k of ARR) S[k] = o[k] ? unrle(o[k], N) : new Uint8Array(N);
-  S.neighbors = o.neighbors.map(n => ({ ...n })); S.names = o.names || {}; S.towns = o.towns || []; S.bus = o.bus || []; S.chron = o.chron || []; S.pins = o.pins || [];
+  S.neighbors = o.neighbors.map(n => ({ ...n })); S.names = o.names || {}; S.towns = o.towns || []; S.bus = o.bus || []; S.chron = o.chron || []; S.pins = o.pins || []; S.props = o.props || [];
   S.born = o.born ? unrle(o.born, N, Uint16Array) : new Uint16Array(N);
   if (!o.born) for (let i = 0; i < N; i++) if (S.lvl[i]) S.born[i] = 1;
   initDerived();

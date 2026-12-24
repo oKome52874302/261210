@@ -242,7 +242,7 @@ function draw() {
     g.lineCap = 'butt'; g.lineJoin = 'round'; st(chs.filter(c => c.c % 2), 8, at ? a.bridge : '#333');
     for (let k = 0; k < cols.length; k++) st(chs.filter(c => (c.c >> 1) === k), WEB() ? 3.2 : at ? 4.2 : 3.6, cols[k]);
     if (!WEB()) st(chs, at ? 1.5 : 1.6, at && R.dark ? '#2a3032' : '#fff', [4, 4]); g.setLineDash([]); }
-  drawDeco(g, x0, y0, x1, y1);
+  drawDeco(g, x0, y0, x1, y1); drawProps(g, x0, y0, x1, y1);
   // 建物（奥から手前へ）
   const fdone = new Set();
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -446,6 +446,27 @@ function zoomAt(sx, sy, f) { const c = R.cam, wx = c.x + sx / c.z, wy = c.y + sy
 function centerOn(tx, ty, z) { const c = R.cam; if (z) c.z = z; c.x = tx * TS - R.vw / c.z / 2; c.y = ty * TS - R.vh / c.z / 2; clampCam(); R.dirty = true; }
 
 /* ---------- 道路地図スタイル（空想地図風） ---------- */
+/* 小物：拡大したときだけ、マスの中に小さな絵で */
+function drawFolks(g) { /* 住民：歩いているときは全員、ふだんはお願いのある知り合いだけ */
+  if (!S.folks || !S.folks.length || R.cam.z < 1.2) return; const walking = !!R.walk;
+  g.save(); g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const f of S.folks) { if (!walking && !(f.met && f.wish) && R.folkMark !== f.home) continue; const cx = (f.home % W + 0.5) * TS, cy = (((f.home / W) | 0) + 0.5) * TS;
+    if (R.folkMark === f.home) { g.strokeStyle = '#e0457b'; g.lineWidth = 2.5 / R.cam.z; g.beginPath(); g.arc(cx, cy, TS * 2.2, 0, 7); g.stroke(); }
+    g.fillStyle = '#fff'; g.strokeStyle = f.met ? '#e0457b' : '#888'; g.lineWidth = 1.5 / R.cam.z * 2; g.beginPath(); g.arc(cx, cy - 6, 7.5, 0, 7); g.fill(); g.stroke();
+    g.font = '10px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; g.fillText(f.met ? f.face : '❔', cx, cy - 5.5);
+    if (f.met && f.wish) g.fillText('💬', cx + 8, cy - 13);
+    if (f.met && R.cam.z >= 2) { g.font = '700 5px "BIZ UDPGothic",sans-serif'; g.fillStyle = '#e0457b'; g.fillText(f.name.split(' ')[0] + 'さん', cx, cy + 5); } }
+  g.restore();
+}
+function drawProps(g, x0, y0, x1, y1) {
+  drawFolks(g);
+  if (!S.props || !S.props.length || R.cam.z < 0.9) return; const sz = Math.min(15, 6 + R.cam.z * 3);
+  g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${sz}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+  for (const p of S.props) { const x = p.i % W, y = (p.i / W) | 0; if (x < x0 - 1 || x > x1 + 1 || y < y0 - 1 || y > y1 + 1) continue; const cx = (x + 0.5) * TS, cy = (y + 0.5) * TS;
+    if (p.t === 'lamp' && R.night) { const gr = g.createRadialGradient(cx, cy, 0, cx, cy, TS * 1.1); gr.addColorStop(0, 'rgba(255,214,120,.55)'); gr.addColorStop(1, 'rgba(255,214,120,0)'); g.fillStyle = gr; g.fillRect(cx - TS * 1.1, cy - TS * 1.1, TS * 2.2, TS * 2.2); }
+    g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.arc(cx, cy, sz * 0.62, 0, 7); g.fill(); g.fillText(PROPS[p.t] ? PROPS[p.t].glyph : '•', cx, cy + 0.5); }
+  g.restore();
+}
 const BUSC = ['#ff6a00', '#7cb342', '#00a3e0', '#ff4f9a', '#9c6ade', '#c0a000']; /* 鉄道の色と区別する */
 const LOTA = { 1: ['#ebe9e0', '', '#2c3134', ''], 2: ['#d3e4f1', '#93b5d1', '#26394a', '#4f7896'], 3: ['#f8c8a4', '#e0905f', '#5a3a29', '#a8673f'], 4: ['#ddd4ee', '#a895c8', '#3b3450', '#7a6aa0'], 5: ['#e1dfd8', '#aca89d', '#33332f', '#6e6b63'] };
 const LOTW = { 1: ['#eceef1', '#e1e3e7', '#2b3644', '#34404f'], 2: ['#e7ebf0', '#d7dde5', '#2b3748', '#36445a'], 3: ['#fdeadd', '#f5d2b8', '#3b3433', '#4d4140'], 4: ['#ebe8f5', '#d9d3ee', '#2f3145', '#3d3f58'], 5: ['#e8e8ec', '#d6d6dd', '#2d3340', '#3a404e'] };

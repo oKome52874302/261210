@@ -164,6 +164,7 @@ function buildCity3D(force) {
   flat(decoQ[0], aut ? 0xd08a50 : 0xd65a5a, 0.7); flat(decoQ[1], 0xbfae8c); flat(decoQ[2], se === 'winter' ? 0xd9d2c6 : 0xe07aa0);
 
   // 建物
+  const pbox = [], pput = (x, z, w, d, h, color, base) => { const y = base ?? hAt(x, z); pbox.push([x, y, z, w, d, h, color]); return y + h; }; /* 窓のない箱（小物・コンテナ） */
   const boxes = [], roofs = [], put = (x, z, w, d, h, color, rot = 0, base) => { const y = base ?? hAt(x, z); boxes.push([x, y, z, w, d, h, color, rot]); return y + h; };
   const pal = { house: [0xf1ece2, 0xe8dcc8, 0xd9d4cc, 0xf4f0e8, 0xcfd8dc], roof: [0x8a3b32, 0x3f5568, 0x5d4a3c, 0x2f3438, 0x6b6f4a], apt: [0xeeeae2, 0xe3e6ea, 0xd8d2c6], shop: [0xf6e7d0, 0xf3d3c6, 0xe7eef3, 0xfaf3c8], off: [0xb9cde0, 0xcfd9e2, 0xa9bccc, 0xe2e4e6], ind: [0xb5b8b8, 0xc8c4b8, 0x9fa7ad] };
   const pick = a => a[Math.floor(rnd() * a.length)];
@@ -189,8 +190,8 @@ function buildCity3D(force) {
     if (f.t === 'park' || f.t === 'bigpark') { for (let k = 0; k < d.w * d.h * 4; k++) trees.push([f.x + 0.15 + rnd() * (d.w - 0.3), f.y + 0.15 + rnd() * (d.h - 0.3), 0.8 + rnd() * 0.5, 0]); continue; }
     if (f.t === 'stadium') { const b = hAt(cx, cz); put(cx, cz, d.w * 0.86, d.h * 0.86, 0.3, 0xdfe3e6, 0, b); put(cx, cz, d.w * 0.6, d.h * 0.6, 0.02, snow ? 0xf0f0f0 : 0x5aa64a, 0, b + 0.3); continue; }
     if (f.t === 'port') { const b = hAt(cx, cz); put(cx, cz, d.w * 0.9, d.h * 0.9, 0.03, 0xc9c4b8, 0, b); /* 港：岸壁・コンテナ・クレーン */
-      const cc = [0xc8452c, 0x2f6db0, 0x3d8a4a, 0xd9a020, 0x8a8f96]; for (let k = 0; k < 14; k++) put(f.x + 0.4 + (k % 5) * 0.5, f.y + 0.5 + ((k / 5) | 0) * 0.35, 0.4, 0.16, 0.13 * (1 + (k % 2)), cc[k % cc.length], 0, b + 0.03);
-      for (let k = 0; k < 2; k++) { const qx = f.x + 0.8 + k * 1.4, qz = f.y + d.h - 0.35; put(qx - 0.12, qz, 0.05, 0.05, 0.9, 0xd2412e, 0, b); put(qx + 0.12, qz, 0.05, 0.05, 0.9, 0xd2412e, 0, b); put(qx, qz + 0.3, 0.06, 1.2, 0.06, 0xd2412e, 0, b + 0.88); } continue; }
+      const cc = [0xc8452c, 0x2f6db0, 0x3d8a4a, 0xd9a020, 0x8a8f96]; for (let k = 0; k < 14; k++) pput(f.x + 0.4 + (k % 5) * 0.5, f.y + 0.5 + ((k / 5) | 0) * 0.35, 0.4, 0.16, 0.13 * (1 + (k % 2)), cc[k % cc.length], b + 0.03);
+      for (let k = 0; k < 2; k++) { const qx = f.x + 0.8 + k * 1.4, qz = f.y + d.h - 0.35; pput(qx - 0.12, qz, 0.05, 0.05, 0.9, 0xd2412e, b); pput(qx + 0.12, qz, 0.05, 0.05, 0.9, 0xd2412e, b); pput(qx, qz + 0.3, 0.06, 1.2, 0.06, 0xd2412e, b + 0.88); } continue; }
     if (f.t === 'station') { const b = hAt(cx, cz) + (S.rail[f.y * W + f.x] === 2 ? 0.14 : 0); /* 高架駅 */ put(cx, cz, 0.9, 0.9, 0.12, 0xe8e4dc, 0, b); roofs.push([cx, b + 0.12, cz, 0.95, 0.95, 0.05, 0x3a4f6a, 0]); continue; }
     const top = put(cx, cz, d.w * 0.78, d.h * 0.78, FH[f.t] || 0.12, FCOL[f.t] || 0xdedad2);
     if (f.t === 'thermal') { put(cx + 0.8, cz - 0.6, 0.18, 0.18, 1.6, 0xd8d0c8); }
@@ -200,6 +201,21 @@ function buildCity3D(force) {
   if (boxes.length) { const im = new T3.InstancedMesh(new T3.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), C3.wm, boxes.length), m4 = new T3.Matrix4(), q = new T3.Quaternion(), e = new T3.Euler(), c = new T3.Color();
     boxes.forEach(([x, y, z, w, d, h, color, rot], k) => { e.set(0, rot, 0); q.setFromEuler(e); m4.compose(new T3.Vector3(x - W / 2, y, z - H / 2), q, new T3.Vector3(w, h, d)); im.setMatrixAt(k, m4); im.setColorAt(k, c.set(color)); });
     im.castShadow = im.receiveShadow = true; g.add(im); }
+  // 小物
+  const lamps = [];
+  for (const p of S.props || []) { const x = p.i % W + 0.5, z = ((p.i / W) | 0) + 0.5, b = S.road[p.i] ? tileTop(p.i) + 0.03 : hAt(x, z), sx = S.road[p.i] ? x + 0.36 : x, sz = S.road[p.i] ? z + 0.36 : z, bb = S.road[p.i] ? hAt(sx, sz) : b;
+    if (p.t === 'bench') { pput(sx, sz, 0.1, 0.035, 0.018, 0x8a5a3a, bb + 0.012); pput(sx, sz + 0.016, 0.1, 0.006, 0.03, 0x8a5a3a, bb + 0.03); pput(sx - 0.04, sz, 0.008, 0.03, 0.012, 0x444, bb); pput(sx + 0.04, sz, 0.008, 0.03, 0.012, 0x444, bb); }
+    else if (p.t === 'lamp') { pput(sx, sz, 0.008, 0.008, 0.09, 0x50565c, bb); lamps.push([sx, bb + 0.095, sz]); }
+    else if (p.t === 'statue') { pput(x, z, 0.12, 0.12, 0.06, 0xb8b2a6, b); pput(x, z, 0.04, 0.04, 0.09, 0x6b5a3a, b + 0.06); pput(x, z, 0.03, 0.03, 0.03, 0x6b5a3a, b + 0.15); }
+    else if (p.t === 'vending') pput(sx, sz, 0.035, 0.025, 0.065, [0xc8302c, 0x2a63b0, 0xf2f2f2][p.i % 3], bb);
+    else if (p.t === 'clock') { pput(x, z, 0.07, 0.07, 0.34, 0xd9cdb5, b); pput(x, z, 0.08, 0.08, 0.04, 0x3a4f6a, b + 0.34); pput(x, z + 0.036, 0.045, 0.004, 0.045, 0xffffff, b + 0.26); }
+    else if (p.t === 'torii') { pput(x - 0.1, z, 0.018, 0.018, 0.16, 0xd2412e, b); pput(x + 0.1, z, 0.018, 0.018, 0.16, 0xd2412e, b); pput(x, z, 0.29, 0.03, 0.022, 0x2a2a2a, b + 0.16); pput(x, z, 0.24, 0.02, 0.016, 0xd2412e, b + 0.125); }
+    else if (p.t === 'post') pput(sx, sz, 0.022, 0.022, 0.05, 0xd2302a, bb);
+    else if (p.t === 'bigtree') trees.push([x, z, 2.6, 0]); }
+  if (pbox.length) { const im = new T3.InstancedMesh(new T3.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new T3.MeshStandardMaterial({ roughness: 0.7 }), pbox.length), m4 = new T3.Matrix4(), q = new T3.Quaternion(), c = new T3.Color(), v = new T3.Vector3(), sc = new T3.Vector3();
+    pbox.forEach(([x, y, z, w, d, h, color], k) => { m4.compose(v.set(x - W / 2, y, z - H / 2), q, sc.set(w, h, d)); im.setMatrixAt(k, m4); im.setColorAt(k, c.set(color)); }); im.castShadow = true; g.add(im); }
+  if (lamps.length) { const im = new T3.InstancedMesh(new T3.SphereGeometry(0.014, 8, 6), new T3.MeshStandardMaterial({ color: 0xfff2c8, emissive: night ? 0xffd27a : 0x000000, emissiveIntensity: 1.6 }), lamps.length), m4 = new T3.Matrix4(), q = new T3.Quaternion(), v = new T3.Vector3(), one = new T3.Vector3(1, 1, 1);
+    lamps.forEach(([x, y, z], k) => { m4.compose(v.set(x - W / 2, y, z - H / 2), q, one); im.setMatrixAt(k, m4); }); g.add(im); }
   if (roofs.length) { const pg = prismGeo(), im = new T3.InstancedMesh(pg, new T3.MeshStandardMaterial({ roughness: 0.8 }), roofs.length), m4 = new T3.Matrix4(), q = new T3.Quaternion(), e = new T3.Euler(), c = new T3.Color();
     roofs.forEach(([x, y, z, w, d, h, color, rot], k) => { e.set(0, rot, 0); q.setFromEuler(e); m4.compose(new T3.Vector3(x - W / 2, y, z - H / 2), q, new T3.Vector3(w, h, d)); im.setMatrixAt(k, m4); im.setColorAt(k, c.set(snow ? 0xf2f4f6 : color)); });
     im.castShadow = im.receiveShadow = true; g.add(im); }

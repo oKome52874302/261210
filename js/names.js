@@ -213,6 +213,7 @@ function computeNames() {
   for (const r of S.bus || []) { const a = r.stops[0], b = r.stops[r.stops.length - 1]; r.label = `${D.stopName.get(a)} ⇄ ${D.stopName.get(b)}`; }
   computeLines();
   for (const L of D.lines) { const t = L.tiles[Math.floor(L.tiles.length / 2)]; labels.push({ t: 'line', x: t % W + 0.9, y: ((t / W) | 0) - 0.9, text: L.name, pri: 58, col: L.color }); }
+  for (const p of S.props || []) if (p.t === 'statue' && S.names['pr' + p.i]) labels.push({ t: 'fac', x: p.i % W + 0.5, y: ((p.i / W) | 0) + 1.2, text: S.names['pr' + p.i], pri: 52 });
   for (const p of S.pins || []) labels.push({ t: 'pin', x: p.i % W, y: ((p.i / W) | 0) - 1.25, text: p.text, pri: 95, pin: p });
   D.labels = labels.sort((a, b) => b.pri - a.pri);
   D.namesVer = D.ver;
