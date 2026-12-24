@@ -53,7 +53,10 @@ const townName = t => nameOf('t' + t.id, t.name);
 function riverName() { return nameOf('river', rpick(NM.pre, hash2(1, 2, S.seed)) + rpick('見田瀬野沢井'.split(''), hash2(3, 4, S.seed)) + '川'); }
 function seaName() { return nameOf('sea', (S.neighbors.find(n => n.id === 'shiomi') || { name: '潮見市' }).name.replace(/(市|町|村)$/, '') + '湾'); }
 function facName(f) {
-  if (D.fnc && D.fnc.has(f.id)) return D.fnc.get(f.id); const v = facName0(f); if (D.fnc) D.fnc.set(f.id, v); return v;
+  if (D.fnc && D.fnc.has(f.id)) return D.fnc.get(f.id); let v = facName0(f);
+  if (f.t === 'station' && !(S.names && S.names['f' + f.id])) { /* 駅名は町じゅうで重ならないように */ const k = S.facs.indexOf(f), used = new Set(S.facs.filter((g, j) => g.t === 'station' && j < k).map(g => facName(g)));
+    if (used.has(v)) { const b = v.replace(/駅$/, ''); v = ['新' + b, '東' + b, '西' + b, b + '中央', '北' + b, '南' + b, b + '2'].map(n => n + '駅').find(n => !used.has(n)) || v; } }
+  if (D.fnc) D.fnc.set(f.id, v); return v;
 }
 function facName0(f) {
   const t = D.townOf && D.townOf[f.y * W + f.x] >= 0 ? townName(S.towns[D.townOf[f.y * W + f.x]]) : cityBase();

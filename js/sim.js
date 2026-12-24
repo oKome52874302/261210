@@ -138,6 +138,7 @@ function rebuildNetwork() {
     const r = rc[f.y * W + f.x]; const inf = r >= 0 ? info[r] : null;
     const links = []; if (inf) for (const nb of S.neighbors) { const e = nb.edge === 'NE' ? 'N' : nb.edge; if (inf[e]) links.push(nb.id); }
     f.active = !!inf && D.mainComp >= 0 && (inf.st >= 2 || links.length > 0) && compNear(f) === D.mainComp;
+    f.why = f.active ? '' : !inf ? 'rail' : D.mainComp < 0 ? 'hall' : compNear(f) !== D.mainComp ? 'island' : 'one'; /* 動かない本当の理由 */
     if (f.active) links.forEach(l => D.railLinks.add(l));
   }
   D.dirtyNet = false; D.dirtyCov = true;
@@ -804,7 +805,7 @@ function applyBulldoze(plan) {
   S.funds -= plan.cost;
   for (const [x, y, ok] of plan.cells) if (ok) { const i = y * W + x; S.deco[i] = 0; if (plan.only) { S[plan.only][i] = 0; continue; } S.road[i] = 0; S.rail[i] = 0; S.zone[i] = 0; S.lvl[i] = 0; S.levee[i] = 0; }
   if (plan.fs.size) { S.facs = S.facs.filter((f, k) => !plan.fs.has(k)); rebuildFacAt(); }
-  if (S.props && S.props.length && !plan.only) { const gone = new Set(plan.cells.filter(c => c[2]).map(([x, y]) => y * W + x)); S.props = S.props.filter(p => !gone.has(p.i)); }
+  if (S.props && S.props.length && (!plan.only || plan.only === 'road')) { const gone = new Set(plan.cells.filter(c => c[2]).map(([x, y]) => y * W + x)); S.props = S.props.filter(p => !gone.has(p.i)); }
   D.dirtyNet = true; D.dirtyCov = true; D.ver++; return null;
 }
 function checkFac(type, x, y) {

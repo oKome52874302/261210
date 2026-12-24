@@ -160,22 +160,24 @@ function bindInput() {
 function updatePreview(x0, y0, x1, y1) {
   const t = TOOLS.find(x => x.id === U.tool); let pv = null, txt = '';
   const key = [U.tool, x0, y0, x1, y1, U.straight, U.shift].join(); if (key === U.pvKey && R.preview) return; U.pvKey = key;
-  if (t.kind === 'path') { [x1, y1] = snapEdge(t.id, x1, y1); pv = planPath(t.id, x0, y0, x1, y1, U.shift ? true : U.straight); txt = `${t.name} ${pv.cells.length}マス：${fmtMoney(pv.cost)}${pv.routed ? '（自動ルート）' : ''}${pv.ok ? '' : '<br><span class="warn">通れないマスがあります</span>'}`;
+  if (t.kind === 'path') { [x1, y1] = snapEdge(t.id, x1, y1); pv = planPath(t.id, x0, y0, x1, y1, U.shift ? true : U.straight); txt = `${t.name} ${pv.cells.length}マス：${costTxt(pv.cost)}${pv.routed ? '（自動ルート）' : ''}${pv.ok ? '' : `<br><span class="warn">通れないマス（赤）があります${U.straight === false ? '' : '。「引き方：自動ルート」にすると避けて通ります'}</span>`}`;
     const br = pv.cells.filter(([x, y]) => T.water[y * W + x]).length; if (br && t.id !== 'levee') txt += `<br>うち橋 ${br}マス`;
+    { let nb = 0, np = 0; for (const [x, y, ok] of pv.cells) { const i = y * W + x; if (ok && S.zone[i] && S.lvl[i] && !S.road[i] && !(t.id === 'rail' && RAIL_ELEV)) { nb++; np += ZDEF[S.zone[i]].pop[S.lvl[i]] + ZDEF[S.zone[i]].jobs[S.lvl[i]]; } }
+      if (nb) txt += `<br><span class="warn">⚠ 建物 ${nb}棟を取り壊します（約${fmtN(np)}人が出ていきます）</span>`; } /* 道路・線路でも取り壊しを知らせる */
     if (t.id === 'rail') { const ends = [pv.cells[0], pv.cells[pv.cells.length - 1]].filter(Boolean), nbs = ends.map(([x, y]) => { const e = x === W - 1 ? 'E' : x === 0 ? 'W' : y === 0 ? 'N' : ''; return e && S.neighbors.find(n => (n.edge === 'NE' ? 'N' : n.edge) === e); }).filter(Boolean);
       if (nbs.length) txt += `<br><b style="color:#1e8e3e">✓ ${esc(nbs.map(n => n.name).join('・'))}と直通します</b>`;  const cr = pv.cells.filter(([x, y]) => S.road[y * W + x]).length; if (RAIL_ELEV) txt += `<br><b>高架</b>（道路と立体交差・踏切なし）`; else if (cr) txt += `<br><span class="warn">踏切 ${cr}マス（踏切の上には駅を置けません）</span>`; }
     if (t.id === 'road' || t.id === 'avenue') { const cs = pv.cells.map(([x, y]) => y * W + x), hall = S.facs.find(f => f.t === 'cityhall');
       const touch = cs.some(i => S.road[i] || [1, -1, W, -W].some(o => i + o >= 0 && i + o < N && S.road[i + o])) || S.neighbors.some(nb => nb.stub && nb.stub.some(i => cs.includes(i) || [1, -1, W, -W].some(o => cs.includes(i + o)))) || (hall && cs.some(i => Math.abs(i % W - hall.x - 0.5) <= 3.5 && Math.abs(((i / W) | 0) - hall.y - 0.5) <= 3.5));
       if (!touch && pv.cells.length) txt += '<br><span class="warn">⚠ どの道路にもつながっていません（このままでは使われません）</span>'; }
     if (t.id !== 'levee' && t.id !== 'rail') { const cs = new Set(pv.cells.map(([x, y]) => y * W + x)), hit = S.neighbors.find(nb => !nb.conn && nb.stub && nb.stub.some(i => cs.has(i) || [1, -1, W, -W].some(o => cs.has(i + o)))); if (hit) txt += `<br><b style="color:#1e8e3e">✓ ${esc(hit.name)}の道路に届きます</b>`; } }
-  else if (t.kind === 'rect' && t.zone) { pv = planZone(t.zone, x0, y0, x1, y1); txt = `${t.name} ${pv.n}マス：${fmtMoney(pv.cost)}`; if (pv.cells.some(([x, y, ok]) => !ok && T.slopeP[y * W + x] > 15)) txt += '<br><span class="warn">傾斜15%超のマスは指定できません</span>';
+  else if (t.kind === 'rect' && t.zone) { pv = planZone(t.zone, x0, y0, x1, y1); txt = `${t.name} ${pv.n}マス：${costTxt(pv.cost)}`; if (pv.cells.some(([x, y, ok]) => !ok && T.slopeP[y * W + x] > 15)) txt += '<br><span class="warn">傾斜15%超のマスは指定できません</span>';
     { let nb = 0, np = 0; for (const [x, y, ok] of pv.cells) { const i = y * W + x; if (ok && S.zone[i] && S.zone[i] !== t.zone && S.lvl[i]) { nb++; np += ZDEF[S.zone[i]].pop[S.lvl[i]] + ZDEF[S.zone[i]].jobs[S.lvl[i]]; } }
       if (nb) txt += `<br><span class="warn">⚠ 今ある建物 ${nb}棟を取り壊します（住む人・働く人 約${fmtN(np)}人が出ていきます）</span>`; }
     const fl = pv.cells.filter(([x, y, ok]) => ok && floodEff(y * W + x) > 0.4).length; if (fl) txt += `<br><span class="warn">⚠ 浸水しやすい ${fl}マス</span>`;
     const far = pv.cells.filter(([x, y, ok]) => ok && !nearRoad(x, y, t.zone === 6 ? 5 : 3)).length; if (far) txt += `${fl ? '・' : '<br>'}<span class="warn">${fl ? '' : '⚠ '}道路から遠い ${far}マスは建たない</span>`; }
-  else if (t.kind === 'deco') { pv = planDeco(t.deco, x0, y0, x1, y1, U.straight); txt = `${t.name} ${pv.n}マス：${pv.cost ? fmtMoney(pv.cost) : '無料'}`; if (!pv.n) txt += `<br><span class="warn">${DECO[t.deco].on === 'road' ? '範囲に道路がありません' : '建物・道路・水面の上には置けません'}</span>`; }
-  else if (t.kind === 'bus') { pv = planBus(x0, y0, x1, y1); txt = pv.ok ? `バス路線 ${pv.path.length}マス・停留所 ${pv.stops.length}か所：開設 ${fmtMoney(pv.cost)}` : `<span class="warn">${esc(pv.why)}</span>`; }
-  else if (t.kind === 'rect') { pv = planBulldoze(x0, y0, x1, y1); txt = `撤去 ${pv.n}マス：${fmtMoney(pv.cost)}`; }
+  else if (t.kind === 'deco') { pv = planDeco(t.deco, x0, y0, x1, y1, U.straight); txt = `${t.name} ${pv.n}マス：${pv.cost ? costTxt(pv.cost) : '無料'}`; if (!pv.n) txt += `<br><span class="warn">${DECO[t.deco].on === 'road' ? '範囲に道路がありません' : '建物・道路・水面の上には置けません'}</span>`; }
+  else if (t.kind === 'bus') { pv = planBus(x0, y0, x1, y1); txt = pv.ok ? `バス路線 ${pv.path.length}マス・停留所 ${pv.stops.length}か所：開設 ${costTxt(pv.cost)}` : `<span class="warn">${esc(pv.why)}</span>`; }
+  else if (t.kind === 'rect') { pv = planBulldoze(x0, y0, x1, y1); txt = `撤去 ${pv.n}マス：${costTxt(pv.cost)}`; }
   else if (t.kind === 'place') { const c = checkFac(t.fac, x1, y1); pv = { cells: [], fac: t.fac, x: x1, y: y1, ok: c.ok, cost: c.ok ? c.cost : 0 }; txt = `<b>${esc(FDEF[t.fac].name)}</b>　${c.ok ? fmtMoney(c.cost) + (FDEF[t.fac].up > 0 ? `・維持費 年${fmtMoney(FDEF[t.fac].up * 12)}` : '') : `<span class="warn">${esc(c.why)}</span>`}`;
     const d = FDEF[t.fac]; if (c.ok && t.fac !== 'station' && !nearRoadRect(x1, y1, d.w, d.h)) txt += t.fac === 'cityhall' ? '<br>次に、役場の横から道路を引きます' : '<br><span class="warn">⚠ 道路から2マス以内でないと動きません</span>'; }
   if (pv && pv.cost > S.funds) txt += `<br><span class="warn">資金が足りません（あと ${fmtMoney(pv.cost - Math.max(0, S.funds))}）。「財政」タブの地方債で借りられます</span>`;
@@ -194,6 +196,7 @@ function placeProp(k, i) {
   setStatus(`<b>${PROPS[k].glyph} ${PROPS[k].name}</b>を置きました（もう一度タップで片づける）`); if (k === 'statue' && !cur) setTimeout(() => renameDialog('pr' + i, (S.names && S.names['pr' + i]) || addressOf(i).replace(/^.*?\s/, '').replace(/[一二三四五六七八九十]+丁目$/, '') + 'の像'), 200);
 }
 /* 住民と話す */
+function costTxt(v) { return S.mode === 'free' ? '無料' : fmtMoney(v); } /* 自由モードではお金を見せない */
 function folkDialog(f) {
   const tr = FOLK_TRAIT[f.trait], first = !f.met, wv = folkWish(f), hello = folkHello(f, first); f.met = true; if (f.stage == null) f.stage = f.hearts || 0; if (first && !f.wish && wv && !wv.ok(f.home, wv.r)) f.wish = { m: S.month };
   const tool = wv && TOOLS.find(t => t.id === wv.tool), hearts = '♥'.repeat(f.hearts) + '♡'.repeat(5 - f.hearts);
@@ -227,7 +230,7 @@ function updUndo() { $('#undoBtn').disabled = !U.undo.length && !U.pending; }
 /* ---------- 決定・やめる：ドラッグやタップのあと、すぐには作らず確認する ---------- */
 function setPending(t, x0, y0, x1, y1, plan) {
   U.pending = { t, x0, y0, x1, y1, plan }; U.pvKey = ''; updUndo(); document.body.classList.add('pending');
-  if (plan) { R.preview = plan; R.dirty = true; setStatus(`撤去 ${plan.n}マス：${fmtMoney(plan.cost)}${plan.what ? '（' + esc(plan.what) + '）' : ''}`); } else updatePreview(x0, y0, x1, y1);
+  if (plan) { R.preview = plan; R.dirty = true; setStatus(`撤去 ${plan.n}マス：${costTxt(plan.cost)}${plan.what ? '（' + esc(plan.what) + '）' : ''}`); } else updatePreview(x0, y0, x1, y1);
   const pv = R.preview, txt = $('#status').innerHTML, ok = pv && (pv.ok !== false) && (pv.n === undefined || pv.n > 0) && !(pv.cost > S.funds) && !(t.zone && pv.cells && !pv.cells.some(c => c[2]));
   $('#cfmTxt').innerHTML = txt || esc(t.name); $('#cfmOk').disabled = !ok; $('#cfm').hidden = false; setStatus('');
 }
@@ -590,7 +593,7 @@ function inspectHtml(i) {
   if (fk >= 0) rows.push(['施設名', rn('f' + S.facs[fk].id, facName(S.facs[fk]))]);
   const po = D.poi && D.poi.find(q => q.i === i); if (po) rows.push(['お店など', rn(po.key, po.name)]);
   if (D.stopName && D.stopName.has(i)) rows.push(['バス停', rn('s' + i, D.stopName.get(i))]);
-  if (fk >= 0 && S.facs[fk].t === 'station') rows.push(['1日の乗車', S.facs[fk].active ? `約${fmtN(S.facs[fk].riders || 0)}人` : '0人（' + (!S.facs[fk].conn ? '道路とつながっていません。駅のとなりまで道路を引いてください' : '線路でつながった駅が2つ以上、または隣町への線路が必要') + '）']);
+  if (fk >= 0 && S.facs[fk].t === 'station') rows.push(['1日の乗車', S.facs[fk].active ? `約${fmtN(S.facs[fk].riders || 0)}人` : '0人（' + (!S.facs[fk].conn ? '道路とつながっていません。駅のとなりまで道路を引いてください' : ({ island: 'この駅の道路が、役場のある道路網とつながっていません。役場の方へ道路を引いてください', hall: '役場がありません', rail: '駅が線路の上にありません', one: '線路でつながった駅がもう1つ、または隣町までの線路が必要です' }[S.facs[fk].why] || '線路でつながった駅が2つ以上、または隣町への線路が必要')) + '）']);
   if (fk >= 0 && S.facs[fk].t === 'station') rows.push(['駅名標', `<button class="rn" data-sign="${S.facs[fk].id}">駅名標を見る</button>`]);
   const pn = (S.pins || []).find(q => q.i === i); if (pn) rows.push(['書き込み', `${esc(pn.text || '（名前なし）')}<button class="rn" data-pin="${i}">直す</button>`]);
   rows.push(['位置', `${x}, ${y}`], ['標高・傾斜', `${elevM(T, i)}m・${T.slopeP[i].toFixed(1)}%`]);
@@ -969,7 +972,7 @@ function signSvg(f) {
   const d = stationSignData(f), c = d.color, fs = Math.min(52, 440 / Math.max(2, d.nm.length));
   return `<svg class="sign" viewBox="0 0 600 260" role="img" aria-label="${esc(d.nm)}駅の駅名標" font-family="'BIZ UDPGothic','Hiragino Sans',sans-serif">
     <rect x="1" y="1" width="598" height="258" rx="10" fill="#fff" stroke="#c9c9c9" stroke-width="2"/>
-    ${d.no ? `<rect x="26" y="26" width="72" height="72" rx="14" fill="#fff" stroke="${c}" stroke-width="6"/><text x="62" y="56" text-anchor="middle" font-size="18" font-weight="700" fill="#222">${d.no.slice(0, 1)}</text><text x="62" y="86" text-anchor="middle" font-size="28" font-weight="700" fill="#222">${d.no.slice(1)}</text>` : ''}
+    ${d.no ? `<rect x="26" y="26" width="72" height="72" rx="14" fill="#fff" stroke="${c}" stroke-width="6"/><text x="62" y="56" text-anchor="middle" font-size="18" font-weight="700" fill="#222">${d.no.split('/')[0].slice(0, 1)}</text><text x="62" y="86" text-anchor="middle" font-size="28" font-weight="700" fill="#222">${d.no.split('/')[0].slice(1)}</text>${d.no.split('/').slice(1, 3).map((o, j) => `<rect x="${86 + j * 4}" y="${74 + j * 4}" width="38" height="38" rx="8" fill="#fff" stroke="${((D.lines || []).find(L => L.code === o[0]) || { color: '#666' }).color}" stroke-width="4"/><text x="${105 + j * 4}" y="${91 + j * 4}" text-anchor="middle" font-size="11" font-weight="700" fill="#222">${o.slice(0, 1)}</text><text x="${105 + j * 4}" y="${105 + j * 4}" text-anchor="middle" font-size="14" font-weight="700" fill="#222">${o.slice(1)}</text>`).join('')}` : ''} <!-- 乗換駅は2つめの番号を小さな枠で -->
     ${d.y ? `<text x="320" y="56" text-anchor="middle" font-size="22" fill="#333">${esc(d.y)}</text>` : ''}
     <text x="320" y="${d.y ? 116 : 104}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#111">${esc(d.nm)}</text>
     ${d.ro ? `<text x="320" y="148" text-anchor="middle" font-size="19" fill="#444" font-family="Overpass,'Helvetica Neue',sans-serif">${esc(d.ro)}</text>` : ''}
@@ -1002,14 +1005,14 @@ function lineMap(id) {
   const svg = `<svg viewBox="0 0 ${w} 266" width="${w}" height="266" role="img" aria-label="${esc(L.name)}の路線図" style="max-width:none" font-family="'BIZ UDPGothic',sans-serif">
     <line x1="${X(0)}" x2="${X(n - 1)}" y1="210" y2="210" stroke="${L.color}" stroke-width="10" stroke-linecap="round"/>
     ${items.map((it, k) => it.ext ? `<line x1="${X(k)}" x2="${X(k)}" y1="210" y2="210" stroke="#fff" stroke-width="10" stroke-dasharray="4 4"/><text x="${X(k)}" y="188" font-size="13" fill="currentColor" writing-mode="vertical-rl" text-anchor="end" opacity=".7">${esc(it.t)}</text>`
-      : `<rect x="${X(k) - 11}" y="199" width="22" height="22" rx="6" fill="#fff" stroke="#222" stroke-width="2.5"/><text x="${X(k)}" y="246" text-anchor="middle" font-size="11" fill="currentColor">${it.no}</text>${(D.stLines && D.stLines[it.f.id] || []).filter(o => o !== L).map((o, j) => `<circle cx="${X(k) + 15 + j * 9}" cy="200" r="4.5" fill="${o.color}"><title>${esc(o.name)}に乗換</title></circle>`).join('')}<text x="${X(k)}" y="259" text-anchor="middle" font-size="10" fill="currentColor" opacity=".65">${fmtN(it.f.riders || 0)}人</text>
+      : `<rect x="${X(k) - 11}" y="199" width="22" height="22" rx="6" fill="#fff" stroke="#222" stroke-width="2.5"/><text x="${X(k)}" y="236" text-anchor="middle" font-size="11" fill="currentColor">${it.no.split('/').map((o, j) => `<tspan x="${X(k)}" dy="${j ? 11 : 0}">${o}</tspan>`).join('')}</text>${(D.stLines && D.stLines[it.f.id] || []).filter(o => o !== L).map((o, j) => `<circle cx="${X(k) + 15 + j * 9}" cy="200" r="4.5" fill="${o.color}"><title>${esc(o.name)}に乗換</title></circle>`).join('')}<text x="${X(k)}" y="259" text-anchor="middle" font-size="10" fill="currentColor" opacity=".65">${fmtN(it.f.riders || 0)}人</text>
       <text x="${X(k)}" y="186" font-size="15" font-weight="700" fill="currentColor" writing-mode="vertical-rl" text-anchor="end">${esc(it.t)}</text>`).join('')}</svg>`;
   modal(`<h2><span class="bno" style="background:${L.color}">${L.code}</span> ${esc(L.name)}</h2><p class="mute">1日の乗車 約${fmtN(L.riders)}人・駅 ${st.length}・全長 約${(L.tiles.length * 0.05).toFixed(1)}km${L.from || L.to ? '・隣町と直通' : ''}。駅を選ぶと駅名標が見られます。</p>
     <div class="routewrap">${svg}</div><div class="stbtns">${st.map(f => `<button data-st="${f.id}">${esc(facName(f))}</button>`).join('')}</div>
     <div class="lncol" role="group" aria-label="路線の色"><span>路線の色</span>${LCOLS.map(c => `<button data-lc="${c}" aria-label="${c}" aria-pressed="${c === L.color}" style="background:${c}"></button>`).join('')}</div>
     <div class="choices"><button class="primary" data-close>閉じる</button><button id="lnName">路線名を変える</button></div>`, el => {
     el.querySelectorAll('[data-st]').forEach(b => b.onclick = () => stationSign(+b.dataset.st));
-    el.querySelectorAll('[data-lc]').forEach(b => b.onclick = () => { (S.lcol = S.lcol || {})[L.id] = b.dataset.lc; D.linesSeen = null; computeNames(); R.dirty = true; if (typeof C3 !== 'undefined') C3.sig = ''; closeModal(); lineMap(L.id); });
+    el.querySelectorAll('[data-lc]').forEach(b => b.onclick = () => { (S.lcol = S.lcol || {})[L.id] = b.dataset.lc; D.linesSeen = null; computeNames(); D.ver++; R.dirty = true; /* 線路の色もすぐ塗り直す */ if (typeof C3 !== 'undefined') C3.sig = ''; closeModal(); lineMap(L.id); });
     el.querySelector('#lnName').onclick = () => renameDialog('L' + L.id, L.name);
   });
 }
@@ -1076,7 +1079,9 @@ function boot(data) {
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { U.tab = b.dataset.tab; renderTabs(); renderPanel(true); $('#panel').scrollTop = 0; });
   $('#undoBtn').onclick = undo; updUndo();
   $('#elevBtn').onclick = () => { RAIL_ELEV = !RAIL_ELEV; $('#elevBtn').textContent = RAIL_ELEV ? '高架：あり' : '高架：なし'; $('#elevBtn').setAttribute('aria-pressed', RAIL_ELEV); R.preview = null; R.dirty = true; };
-  $('#routeBtn').onclick = () => { U.straight = U.straight === false ? 'diag' : U.straight === 'diag' ? true : false; $('#routeBtn').textContent = { false: '引き方：自動ルート', diag: '引き方：斜め', true: '引き方：L字' }[U.straight]; U.pvKey = ''; };
+  const RTXT = { true: '引き方：まっすぐ', diag: '引き方：斜め', false: '引き方：自動ルート' };
+  try { const v = localStorage.getItem('zk-route'); U.straight = v === 'auto' ? false : v === 'diag' ? 'diag' : true; } catch (e) { U.straight = true; } $('#routeBtn').textContent = RTXT[U.straight]; /* 最初は引いた線どおり（まっすぐ・L字） */
+  $('#routeBtn').onclick = () => { U.straight = U.straight === true ? 'diag' : U.straight === 'diag' ? false : true; $('#routeBtn').textContent = RTXT[U.straight]; try { localStorage.setItem('zk-route', U.straight === true ? 'line' : U.straight === 'diag' ? 'diag' : 'auto'); } catch (e) { } U.pvKey = ''; };
   const STN = { web: 'ナビ地図', atlas: '道路地図', topo: '地形図' };
   const applyStyle = () => { $('#styleBtn').textContent = '表示：' + STN[R.style] + ' ▸'; if (S) buildTerrain(); R.forestVer = null; R.dirty = true; };
   try { R.style = localStorage.getItem('zk-style') || 'web'; if (!STN[R.style]) R.style = 'web'; } catch (e) { }
